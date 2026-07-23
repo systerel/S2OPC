@@ -5114,6 +5114,10 @@ START_TEST(test_ua_variant_set_range_matrix)
     test_ua_variant_set_range_array_helper((const char*[]){"hello", "world"}, 2, (const char*[]){"ab", "cd", "ef"}, 3,
                                            "0:1,0:1", NULL, 0);
 
+    // Scenario of #1796: the range selects 3 strings but the source contains 1 string, so the write must reject it
+    test_ua_variant_set_range_array_helper((const char*[]){"aaa", "bbb", "ccc", "ddd", "eee"}, 5, (const char*[]){"Z"},
+                                           1, "0:2,0", NULL, 0);
+
     // invalid set range if complete write is not possible
     test_ua_variant_set_range_matrix_helper(
         (const char**[]){(const char*[]){"hello", "world"}, (const char*[]){"phone", "home"}}, (size_t[]){2, 2},

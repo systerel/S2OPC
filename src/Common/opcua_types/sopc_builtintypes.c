@@ -6542,46 +6542,57 @@ static SOPC_ReturnStatus set_range_array(SOPC_Variant* dst, const SOPC_Variant* 
     return SOPC_STATUS_OK;
 }
 
+/*
+ * Writes a 2-dimension range on a String[] or ByteString[].
+ * The first range dimension selects the strings of the array.
+ * The second range dimension selects the bytes to replace in each selected string.
+ * The source is a String[] or ByteString[] with one string for each selected string.
+ */
 static SOPC_ReturnStatus set_range_matrix_on_string_array(SOPC_Variant* dst,
                                                           const SOPC_Variant* src,
                                                           const SOPC_NumericRange* range)
 {
     SOPC_ASSERT(dst->ArrayType == SOPC_VariantArrayType_Array);
+    SOPC_ASSERT(src->ArrayType == SOPC_VariantArrayType_Array);
     SOPC_ASSERT(2 == range->n_dimensions);
 
-    if (!is_array_valid_range(dst->Value.Array.Length, &range->dimensions[0], true))
+    const SOPC_Dimension* stringsDim = &range->dimensions[0];
+    const SOPC_Dimension* bytesDim = &range->dimensions[1];
+    SOPC_ASSERT(stringsDim->end >= stringsDim->start);
+    const uint32_t nbStrings = stringsDim->end - stringsDim->start + 1;
+
+    if (!is_array_valid_range(dst->Value.Array.Length, stringsDim, true))
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
 
-    SOPC_String* strArray = NULL;
+    // The write reads nbStrings source strings, so the source array length must be equal to nbStrings
+    if (src->Value.Array.Length < 0 || (uint32_t) src->Value.Array.Length != nbStrings)
+    {
+        return SOPC_STATUS_INVALID_PARAMETERS;
+    }
+
+    SOPC_String* dstStrings = NULL;
+    const SOPC_String* srcStrings = NULL;
     if (dst->BuiltInTypeId == SOPC_String_Id)
     {
-        strArray = dst->Value.Array.Content.StringArr;
+        dstStrings = dst->Value.Array.Content.StringArr;
+        srcStrings = src->Value.Array.Content.StringArr;
     }
     else if (dst->BuiltInTypeId == SOPC_ByteString_Id)
     {
-        strArray = dst->Value.Array.Content.BstringArr;
+        dstStrings = dst->Value.Array.Content.BstringArr;
+        srcStrings = src->Value.Array.Content.BstringArr;
     }
     else
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
-    const uint32_t array_end_index = range->dimensions[0].end;
-    const uint32_t array_length = array_end_index - range->dimensions[0].start + 1;
-    /* The source array length shall match the number of elements
-     * selected by the first range dimension. */
-    if (src->Value.Array.Length <= 0 || (uint32_t) src->Value.Array.Length != array_length)
-    {
-        return SOPC_STATUS_INVALID_PARAMETERS;
-    }
+
     SOPC_ReturnStatus status = SOPC_STATUS_OK;
-    // First range dimension limit the strings concerned in the string array
-    for (uint32_t i = 0; i < array_length && SOPC_STATUS_OK == status; i++)
+    for (uint32_t i = 0; i < nbStrings && SOPC_STATUS_OK == status; i++)
     {
-        // Second range dimension limit the part of the string concerned
-        status = set_range_string(&strArray[range->dimensions[0].start + i], &src->Value.Array.Content.StringArr[i],
-                                  &range->dimensions[1]);
+        status = set_range_string(&dstStrings[stringsDim->start + i], &srcStrings[i], bytesDim);
     }
 
     return status;
