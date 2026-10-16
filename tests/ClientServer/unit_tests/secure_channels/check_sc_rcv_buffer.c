@@ -460,6 +460,36 @@ START_TEST(test_expected_receive_multi_chunks)
 }
 END_TEST
 
+START_TEST(test_expected_receive_multi_chunks_same_buffer)
+{
+    SOPC_LooperEvent* serviceEvent = NULL;
+    SOPC_Buffer* buffer = NULL;
+
+    printf("SC_Rcv_Buffer: Simulate intermediate and final chunks of different sizes received in the same buffer\n");
+
+    // Each chunk buffer shall be sized from the MessageSize of the chunk being decoded and not from the first one:
+    // MSG / C / size 28 / SC id = 0xa2daa731 / tokenId = 0x3fc1046a / SN = 2 / requestId = 2 / 4 bytes of data
+    // + MSG / F / size 36 / SC id = 0xa2daa731 / tokenId = 0x3fc1046a / SN = 3 / requestId = 2 / 12 bytes of data
+    SOPC_ReturnStatus status = Simulate_Received_Message(
+        scConfigIdx, "4d5347431c000000a2daa7313fc1046a0200000002000000" INTERMEDIATE_CHUNK_DATA
+                     "4d53474624000000a2daa7313fc1046a0300000002000000" INTERMEDIATE_CHUNK_DATA "0123456789abcdef");
+    ck_assert_int_eq(SOPC_STATUS_OK, status);
+
+    serviceEvent = Check_Service_Event_Received(SC_SERVICE_RCV_MSG, scConfigIdx, 0);
+    ck_assert_ptr_nonnull(serviceEvent);
+    ck_assert_ptr_nonnull((void*) serviceEvent->params);
+    buffer = (SOPC_Buffer*) serviceEvent->params;
+    ck_assert_uint_eq(16, buffer->length);
+
+    status = check_expected_message_helper(INTERMEDIATE_CHUNK_DATA INTERMEDIATE_CHUNK_DATA "0123456789abcdef", buffer,
+                                           false, 0, 0);
+    ck_assert_int_eq(status, SOPC_STATUS_OK);
+
+    SOPC_Buffer_Delete(buffer);
+    SOPC_Free(serviceEvent);
+}
+END_TEST
+
 START_TEST(test_unexpected_receive_multi_chunks_different_requestId)
 {
     printf("SC_Rcv_Buffer: Simulate unexpected intermediate chunks with different requestId received\n");
@@ -879,6 +909,7 @@ static Suite* tests_make_suite_invalid_buffers(void)
     tc_multichunks = tcase_create("Multichunk management");
     tcase_add_checked_fixture(tc_multichunks, establishSC, clearToolkit);
     tcase_add_test(tc_multichunks, test_expected_receive_multi_chunks);
+    tcase_add_test(tc_multichunks, test_expected_receive_multi_chunks_same_buffer);
     tcase_add_test(tc_multichunks, test_unexpected_receive_multi_chunks_different_requestId);
     tcase_add_test(tc_multichunks, test_unexpected_receive_too_many_intermediate_chunks);
     tcase_add_test(tc_multichunks, test_receive_intermediary_and_abort_chunk);

@@ -18,10 +18,12 @@
  */
 
 #include "sopc_chunks_mgr.h"
+#include "sopc_buffer.h"
 #include "sopc_chunks_mgr_internal.h"
 
 #include <inttypes.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -2248,8 +2250,34 @@ static void SC_Chunks_TreatReceivedBuffer(SOPC_SecureConnection* scConnection,
     {
         if (NULL == chunkCtx->currentChunkInputBuffer)
         {
-            // No incomplete message data: create a new buffer
-            chunkCtx->currentChunkInputBuffer = SOPC_Buffer_Create(scConnection->tcpMsgProperties.receiveBufferSize);
+            // No incomplete message data: create a new buffer.
+            // Size it from the TCP UA header MessageSize when available to avoid allocating (and zeroing)
+            // receiveBufferSize bytes for each received chunk.
+            // Note: receivedBuffer may contain several chunks, the MessageSize read is the one of the chunk starting at
+            // the current position. An invalid MessageSize is ignored here and rejected by the TCP UA header decoding.
+            uint32_t chunkBufferSize = scConnection->tcpMsgProperties.receiveBufferSize;
+            if (SOPC_Buffer_Remaining(receivedBuffer) >= SOPC_TCP_UA_HEADER_LENGTH)
+            {
+                uint32_t announcedSize = 0;
+                const uint32_t chunkStartPosition = receivedBuffer->position;
+                SOPC_ReturnStatus status =
+                    SOPC_Buffer_SetPosition(receivedBuffer, chunkStartPosition + SOPC_UA_HEADER_MESSAGE_SIZE_POSITION);
+                if (SOPC_STATUS_OK == status)
+                {
+                    status = SOPC_UInt32_Read(&announcedSize, receivedBuffer, 0);
+                }
+                // Guaranteed by the remaining length check above
+                SOPC_ASSERT(SOPC_STATUS_OK == status);
+
+                status = SOPC_Buffer_SetPosition(receivedBuffer, chunkStartPosition);
+                SOPC_ASSERT(SOPC_STATUS_OK == status);
+
+                if (announcedSize > SOPC_TCP_UA_HEADER_LENGTH && announcedSize <= chunkBufferSize)
+                {
+                    chunkBufferSize = announcedSize;
+                }
+            }
+            chunkCtx->currentChunkInputBuffer = SOPC_Buffer_Create(chunkBufferSize);
             if (NULL == chunkCtx->currentChunkInputBuffer)
             {
                 errorStatus = OpcUa_BadOutOfMemory;
