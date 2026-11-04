@@ -278,7 +278,6 @@ static struct
 
     // specific to SOPC_PubSubProtocol_UDP
     uint16_t nbSockets;
-    uint16_t nbMqttTransportContext;
     SOPC_Socket* sockArray;
 
     /* UADP Security */
@@ -299,8 +298,11 @@ static struct
     /* Minimum timeout over all Subscriber DSM. This is used as a sleep parameter which has millisecond resolution */
     uint32_t minTimeoutSubMs;
 
-    /* Clock used to update and check DSM Timeout */
+    /* Clock used to update and check DSM Timeout
+     * Shared by the MQTT reception callback and the socket-manager timeout thread. */
     SOPC_HighRes_TimeReference* timeoutClockReference;
+    bool mqttThreadEnabled;
+    SOPC_Mutex timeoutMutex;
 
 } schedulerCtx = {.isStarted = false,
                   .processingStartStop = false,
@@ -318,71 +320,97 @@ static struct
                   .transport = NULL,
 
                   .nbSockets = 0,
-                  .nbMqttTransportContext = 0,
                   .sockArray = NULL,
 
                   .securityCtx = NULL,
                   .writerCtx = NULL,
                   .dsmSnGapCallback = NULL,
                   .minTimeoutSubMs = 0,
-                  .timeoutClockReference = NULL};
+                  .timeoutClockReference = NULL,
+                  .mqttThreadEnabled = false,
+                  .timeoutMutex = SOPC_INVALID_MUTEX};
 
-// Update the state of a single DSM
+/* Run application callbacks outside the timeout mutex: a callback may call back into the scheduler. */
+static void SOPC_SubScheduler_NotifyDsmStateChanged(SOPC_SubScheduler_Writer_Ctx* ctx, SOPC_PubSubState new)
+{
+    if (NULL != schedulerCtx.pStateCallback)
+    {
+        schedulerCtx.pStateCallback(&ctx->pubId, ctx->groupId, ctx->writerId, new);
+    }
+    if (SOPC_PubSubState_Error == new || SOPC_PubSubState_Disabled == new)
+    {
+        if (schedulerCtx.mqttThreadEnabled)
+        {
+            SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Lock(&schedulerCtx.timeoutMutex);
+            SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+        }
+
+        ctx->dataSetMessageSequenceNumberSet = false;
+        SOPC_Atomic_Int_Set(&ctx->dataSetMessageSequenceNumber, 0);
+
+        // Only invalidate the security SN; do not retrieve or change the keys.
+        SOPC_SubScheduler_Security_Pub_Ctx* pubCtx = SOPC_SubScheduler_Get_Security_Pub_Ctx(ctx->pubId);
+        if (NULL != pubCtx)
+        {
+            SOPC_SubScheduler_Security_Reader_Ctx* readerCtx =
+                SOPC_SubScheduler_Pub_Ctx_Get_Reader_Ctx(pubCtx, ctx->groupId);
+            if (NULL != readerCtx)
+            {
+                readerCtx->security.sequenceNumberSet = false;
+            }
+        }
+
+        if (schedulerCtx.mqttThreadEnabled)
+        {
+            SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Unlock(&schedulerCtx.timeoutMutex);
+            SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+        }
+    }
+}
+
+/* Protect the comparison and update of the DSM mode with the same mutex used by timeout checks. */
 static void SOPC_SubScheduler_UpdateDsmState(SOPC_SubScheduler_Writer_Ctx* ctx, SOPC_PubSubState new)
 {
     SOPC_ASSERT(NULL != ctx);
-    if (new != ctx->connectionMode)
+    const bool changed = (new != ctx->connectionMode);
+    if (changed)
     {
         ctx->connectionMode = new;
-        if (NULL != schedulerCtx.pStateCallback)
-        {
-            schedulerCtx.pStateCallback(&ctx->pubId, ctx->groupId, ctx->writerId, new);
-        }
-        if (SOPC_PubSubState_Error == new || SOPC_PubSubState_Disabled == new)
-        {
-            // Update dsm context
-            ctx->dataSetMessageSequenceNumberSet = false;
-            SOPC_Atomic_Int_Set(&ctx->dataSetMessageSequenceNumber, 0);
-            SOPC_PubSub_SecurityType* security = NULL;
-            // Update Security SN if security is managed
-            SOPC_PubSub_SecurityStatus status = SOPC_SubScheduler_Get_Security_Infos(
-                SOPC_PUBSUB_SKS_CURRENT_TOKENID, ctx->pubId, ctx->groupId, &security);
-            // Force reset of Security SN when we keep the same current keys
-            if (SOPC_PUBSUB_STATUS_SECURITY_OK == status && NULL != security)
-            {
-                security->sequenceNumber = 0;
-                security->sequenceNumberSet = false;
-            }
-        }
+    }
+
+    if (changed)
+    {
+        SOPC_SubScheduler_NotifyDsmStateChanged(ctx, new);
     }
 }
 
 // Set the new global mode.
 static void set_new_state(SOPC_PubSubState new)
 {
-    if (schedulerCtx.state == new)
+    if ((SOPC_PubSubState) SOPC_Atomic_Int_Get((int32_t*) &schedulerCtx.state) == new)
     {
         return;
     }
-
-    const size_t nbCtx = SOPC_Array_Size(schedulerCtx.writerCtx);
 
     // Update "Global" state of Subscriber.
     if (NULL != schedulerCtx.pStateCallback)
     {
         schedulerCtx.pStateCallback(NULL, 0, 0, new);
     }
-    schedulerCtx.state = new;
+    SOPC_Atomic_Int_Set((int32_t*) &schedulerCtx.state, (int32_t) new);
 
-    // The DSM states are updated accordingly, except that they do not get the Operational
-    // state. They need to receive a valid message to reach that state.
-    // At startup : Sub global state is Operational and DSM states are Disabled until timeout or reception.
-    const SOPC_PubSubState dsmState = (SOPC_PubSubState_Operational == new ? SOPC_PubSubState_Disabled : new);
-    for (size_t i = 0; i < nbCtx; i++)
+    // On startup, all DSM states are already Disabled. Do not reset them after
+    // publishing the Operational state: reception may have started in the meantime.
+    // For other states, update DSM states accordingly.
+    if (SOPC_PubSubState_Operational != new)
     {
-        SOPC_SubScheduler_Writer_Ctx* ctx = SOPC_Array_Get_Ptr(schedulerCtx.writerCtx, i);
-        SOPC_ASSERT(NULL != ctx);
-        SOPC_SubScheduler_UpdateDsmState(ctx, dsmState);
+        const size_t nbCtx = SOPC_Array_Size(schedulerCtx.writerCtx);
+        for (size_t i = 0; i < nbCtx; i++)
+        {
+            SOPC_SubScheduler_Writer_Ctx* ctx = SOPC_Array_Get_Ptr(schedulerCtx.writerCtx, i);
+            SOPC_ASSERT(NULL != ctx);
+            SOPC_SubScheduler_UpdateDsmState(ctx, new);
+        }
     }
 }
 
@@ -453,7 +481,8 @@ static void on_mqtt_message_received(uint8_t* data, uint16_t size, void* pInputI
         }
         if (SOPC_STATUS_OK == status)
         {
-            status = on_message_received((SOPC_PubSubConnection*) pInputIdentifier, schedulerCtx.state,
+            status = on_message_received((SOPC_PubSubConnection*) pInputIdentifier,
+                                         (SOPC_PubSubState) SOPC_Atomic_Int_Get((int32_t*) &schedulerCtx.state),
                                          schedulerCtx.receptionBufferMQTT, schedulerCtx.targetConfig);
             SOPC_UNUSED_ARG(status);
         }
@@ -492,8 +521,9 @@ static void on_socket_message_received(void* pInputIdentifier, SOPC_Socket sock)
     // Write input
     if (SOPC_STATUS_OK == status)
     {
-        status = on_message_received(transportCtx->connection, schedulerCtx.state, schedulerCtx.receptionBufferSockets,
-                                     schedulerCtx.targetConfig);
+        status = on_message_received(transportCtx->connection,
+                                     (SOPC_PubSubState) SOPC_Atomic_Int_Get((int32_t*) &schedulerCtx.state),
+                                     schedulerCtx.receptionBufferSockets, schedulerCtx.targetConfig);
     }
 }
 
@@ -537,8 +567,6 @@ static SOPC_ReturnStatus on_message_received(SOPC_PubSubConnection* pDecoderCont
 
 static void uninit_sub_scheduler_ctx(void)
 {
-    SOPC_HighRes_TimeReference_Delete(&schedulerCtx.timeoutClockReference);
-    schedulerCtx.timeoutClockReference = NULL;
     schedulerCtx.config = NULL;
     schedulerCtx.targetConfig = NULL;
     schedulerCtx.pStateCallback = NULL;
@@ -553,6 +581,7 @@ static void uninit_sub_scheduler_ctx(void)
         SOPC_Logger_TraceInfo(SOPC_LOG_MODULE_PUBSUB,
                               "Transport context freed for connection #%" PRIu32 " (subscriber)", i);
     }
+    schedulerCtx.mqttThreadEnabled = false;
     schedulerCtx.nbConnections = 0;
     schedulerCtx.nbSockets = 0;
     if (NULL != schedulerCtx.transport)
@@ -588,6 +617,15 @@ static void uninit_sub_scheduler_ctx(void)
     schedulerCtx.writerCtx = NULL;
     schedulerCtx.dsmSnGapCallback = NULL;
     schedulerCtx.minTimeoutSubMs = 0;
+
+    /* MQTT clients have been destroyed, so their callbacks no longer use the timeout clock. */
+    SOPC_HighRes_TimeReference_Delete(&schedulerCtx.timeoutClockReference);
+    schedulerCtx.timeoutClockReference = NULL;
+    if (SOPC_INVALID_MUTEX != schedulerCtx.timeoutMutex)
+    {
+        SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Clear(&schedulerCtx.timeoutMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+    }
 }
 
 // Free Arrays of SOPC_SubScheduler_Writer_Ctx
@@ -610,10 +648,22 @@ static SOPC_ReturnStatus init_sub_scheduler_ctx(SOPC_PubSubConfiguration* config
     uint32_t nb_connections = SOPC_PubSubConfiguration_Nb_SubConnection(config);
     SOPC_ASSERT(nb_connections > 0);
 
-    SOPC_ReturnStatus status = SOPC_STATUS_OK;
+    // Determine whether MQTT can run before starting any reception thread.
+    for (uint32_t i = 0; i < nb_connections && !schedulerCtx.mqttThreadEnabled; i++)
+    {
+        SOPC_PubSubConnection* connection = SOPC_PubSubConfiguration_Get_SubConnection_At(config, i);
+        const char* address = SOPC_PubSubConnection_Get_Address(connection);
+        schedulerCtx.mqttThreadEnabled =
+            NULL != address && SOPC_PubSubProtocol_MQTT == SOPC_PubSub_Protocol_From_URI(address);
+    }
+
+    SOPC_ReturnStatus status = SOPC_Mutex_Initialization(&schedulerCtx.timeoutMutex);
     SOPC_ASSERT(NULL == schedulerCtx.timeoutClockReference);
-    schedulerCtx.timeoutClockReference = SOPC_HighRes_TimeReference_Create();
-    status = (NULL != schedulerCtx.timeoutClockReference ? status : SOPC_STATUS_OUT_OF_MEMORY);
+    if (SOPC_STATUS_OK == status)
+    {
+        schedulerCtx.timeoutClockReference = SOPC_HighRes_TimeReference_Create();
+        status = (NULL != schedulerCtx.timeoutClockReference ? status : SOPC_STATUS_OUT_OF_MEMORY);
+    }
 
     if (SOPC_STATUS_OK == status)
     {
@@ -933,21 +983,39 @@ bool SOPC_SubScheduler_ResetSequenceNumber(const SOPC_Conf_PublisherId* pubId,
 static uint32_t SOPC_Sub_TimeoutCheck(void* param)
 {
     SOPC_UNUSED_ARG(param);
-    SOPC_HighRes_TimeReference_GetTime(schedulerCtx.timeoutClockReference);
     uint32_t nextMinTimeoutMs = UINT32_MAX;
 
     const size_t nbCtx = SOPC_Array_Size(schedulerCtx.writerCtx);
-    for (size_t i = 0; i < nbCtx && schedulerCtx.state == SOPC_PubSubState_Operational; i++)
+    for (size_t i = 0; i < nbCtx && SOPC_Atomic_Int_Get((int32_t*) &schedulerCtx.state) == SOPC_PubSubState_Operational;
+         i++)
     {
         SOPC_SubScheduler_Writer_Ctx* ctx = SOPC_Array_Get_Ptr(schedulerCtx.writerCtx, i);
         SOPC_ASSERT(NULL != ctx);
 
-        if (ctx->connectionMode == SOPC_PubSubState_Operational)
+        /* Read the DSM mode and check its deadline under the same mutex as message reception.
+         * Commit the Error transition while still locked: a newly received message must not
+         * be overwritten by a timeout computed from an older deadline. */
+        SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Lock(&schedulerCtx.timeoutMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+        const bool isOperational = SOPC_PubSubState_Operational == ctx->connectionMode;
+        int64_t delta_us = 0;
+        bool timedOut = false;
+        if (isOperational)
         {
-            // Check timeout for this DSM
-            const int64_t delta_us =
-                SOPC_HighRes_TimeReference_DeltaUs(schedulerCtx.timeoutClockReference, ctx->timeout);
+            SOPC_HighRes_TimeReference_GetTime(schedulerCtx.timeoutClockReference);
+            delta_us = SOPC_HighRes_TimeReference_DeltaUs(schedulerCtx.timeoutClockReference, ctx->timeout);
             if (delta_us <= 0)
+            {
+                ctx->connectionMode = SOPC_PubSubState_Error;
+                timedOut = true;
+            }
+        }
+        mutexStatus = SOPC_Mutex_Unlock(&schedulerCtx.timeoutMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+
+        if (isOperational)
+        {
+            if (timedOut)
             {
                 if (ctx->pubId.type == SOPC_UInteger_PublisherId)
                 {
@@ -970,7 +1038,7 @@ static uint32_t SOPC_Sub_TimeoutCheck(void* param)
                                              ")",
                                              ctx->groupId, ctx->writerId);
                 }
-                SOPC_SubScheduler_UpdateDsmState(ctx, SOPC_PubSubState_Error);
+                SOPC_SubScheduler_NotifyDsmStateChanged(ctx, SOPC_PubSubState_Error);
             }
             else
             {
@@ -1114,6 +1182,38 @@ static SOPC_SubScheduler_Writer_Ctx* findWriterContext(const SOPC_Conf_Publisher
     return NULL;
 }
 
+static bool SOPC_SubScheduler_CheckDsmSequenceNumber(SOPC_SubScheduler_Writer_Ctx* ctx,
+                                                     uint16_t receivedSN,
+                                                     bool mqttThreadEnabled)
+{
+    if (mqttThreadEnabled)
+    {
+        SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Lock(&schedulerCtx.timeoutMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+    }
+
+    const uint16_t previousSN = (uint16_t) SOPC_Atomic_Int_Get(&ctx->dataSetMessageSequenceNumber);
+    const bool isNewer =
+        !ctx->dataSetMessageSequenceNumberSet || SOPC_Is_UInt16_Sequence_Number_Newer(receivedSN, previousSN);
+    if (isNewer)
+    {
+        SOPC_Atomic_Int_Set(&ctx->dataSetMessageSequenceNumber, (int32_t) receivedSN);
+        ctx->dataSetMessageSequenceNumberSet = true;
+    }
+
+    if (mqttThreadEnabled)
+    {
+        SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Unlock(&schedulerCtx.timeoutMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+    }
+
+    if (!isNewer && NULL != schedulerCtx.dsmSnGapCallback)
+    {
+        schedulerCtx.dsmSnGapCallback(ctx->pubId, ctx->groupId, ctx->writerId, previousSN, receivedSN);
+    }
+    return isNewer;
+}
+
 // Returns true if the sequence number is newer
 static bool SOPC_SubScheduler_Is_Writer_SN_Newer(const SOPC_Conf_PublisherId* pubId,
                                                  const uint16_t groupId,
@@ -1122,34 +1222,7 @@ static bool SOPC_SubScheduler_Is_Writer_SN_Newer(const SOPC_Conf_PublisherId* pu
 {
     SOPC_ASSERT(NULL != pubId);
     SOPC_SubScheduler_Writer_Ctx* ctx = findWriterContext(pubId, groupId, writerId);
-    if (NULL != ctx)
-    {
-        if (ctx->dataSetMessageSequenceNumberSet)
-        {
-            uint16_t dataSetMessageSN = (uint16_t) SOPC_Atomic_Int_Get(&ctx->dataSetMessageSequenceNumber);
-            if (SOPC_Is_UInt16_Sequence_Number_Newer(receivedSN, dataSetMessageSN))
-            {
-                SOPC_Atomic_Int_Set(&ctx->dataSetMessageSequenceNumber, (int32_t) receivedSN);
-                return true;
-            }
-            else
-            {
-                if (NULL != schedulerCtx.dsmSnGapCallback)
-                {
-                    schedulerCtx.dsmSnGapCallback(*pubId, groupId, writerId, dataSetMessageSN, receivedSN);
-                }
-                return false;
-            }
-        }
-        else
-        {
-            SOPC_Atomic_Int_Set(&ctx->dataSetMessageSequenceNumber, (int32_t) receivedSN);
-            ctx->dataSetMessageSequenceNumberSet = true;
-            return true;
-        }
-    }
-    // (PubId, WriterId) tuple not configured as expected in Subscriber
-    return false;
+    return NULL != ctx && SOPC_SubScheduler_CheckDsmSequenceNumber(ctx, receivedSN, schedulerCtx.mqttThreadEnabled);
 }
 
 static SOPC_TargetVariableCtx* SOPC_GetTargetVariableCtx(const SOPC_Conf_PublisherId* pubId,
@@ -1175,22 +1248,36 @@ static void SOPC_UpdateDSMTimeout(const SOPC_Conf_PublisherId* pubId, const uint
     SOPC_SubScheduler_Writer_Ctx* ctx = findWriterContext(pubId, groupId, writerId);
     if (NULL != ctx)
     {
-        // Create or restart timeout
+        // Create or restart timeout, including the shared clock and per-DSM timeout update.
+        SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Lock(&schedulerCtx.timeoutMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
         SOPC_ASSERT(NULL != schedulerCtx.timeoutClockReference);
         SOPC_HighRes_TimeReference_GetTime(schedulerCtx.timeoutClockReference);
-
         SOPC_HighRes_TimeReference_AddSynchedDuration(schedulerCtx.timeoutClockReference,
                                                       (uint64_t) ctx->timeoutIntervalMs * 1000, -1);
         if (NULL == ctx->timeout)
         {
             ctx->timeout = SOPC_HighRes_TimeReference_Create();
-            SOPC_HighRes_TimeReference_Copy(ctx->timeout, schedulerCtx.timeoutClockReference);
         }
-        else
+        const bool timeoutUpdated = NULL != ctx->timeout;
+        bool becameOperational = false;
+        if (timeoutUpdated)
         {
             SOPC_HighRes_TimeReference_Copy(ctx->timeout, schedulerCtx.timeoutClockReference);
+            if (SOPC_PubSubState_Operational != ctx->connectionMode)
+            {
+                ctx->connectionMode = SOPC_PubSubState_Operational;
+                becameOperational = true;
+            }
         }
-        SOPC_SubScheduler_UpdateDsmState(ctx, SOPC_PubSubState_Operational);
+        mutexStatus = SOPC_Mutex_Unlock(&schedulerCtx.timeoutMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+
+        // Do not invoke the application state callback while holding the timeout mutex.
+        if (becameOperational)
+        {
+            SOPC_SubScheduler_NotifyDsmStateChanged(ctx, SOPC_PubSubState_Operational);
+        }
     }
 }
 
@@ -1254,11 +1341,20 @@ static SOPC_PubSub_SecurityStatus SOPC_SubScheduler_Get_Security_Infos(uint32_t 
         SOPC_PubSubSKS_GetUpdateSecurityKeys(readerCtx->security.securityGroupId, tokenId, &keys);
         if (NULL != keys && tokenId == keys->tokenId)
         {
+            if (schedulerCtx.mqttThreadEnabled)
+            {
+                SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Lock(&schedulerCtx.timeoutMutex);
+                SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+            }
             SOPC_PubSubSKS_Keys_Delete(readerCtx->security.groupKeys);
             SOPC_Free(readerCtx->security.groupKeys);
             readerCtx->security.groupKeys = keys;
-            readerCtx->security.sequenceNumber = 0;
             readerCtx->security.sequenceNumberSet = false;
+            if (schedulerCtx.mqttThreadEnabled)
+            {
+                SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Unlock(&schedulerCtx.timeoutMutex);
+                SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+            }
         }
         else
         {
@@ -1385,6 +1481,7 @@ static SOPC_SubScheduler_Security_Reader_Ctx* SOPC_SubScheduler_Reader_Ctx_Creat
     ctx->security.securityGroupId = SOPC_strdup(securityGroupId);
     ctx->security.mode = mode;
     ctx->security.sequenceNumber = 0;
+    ctx->security.sequenceNumberMutex = schedulerCtx.mqttThreadEnabled ? &schedulerCtx.timeoutMutex : NULL;
     ctx->security.groupKeys = NULL;
     ctx->security.provider = SOPC_CryptoProvider_CreatePubSub(SOPC_PUBSUB_SECURITY_POLICY);
     if (NULL == ctx->security.provider || NULL == ctx->security.securityGroupId)
