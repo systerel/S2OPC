@@ -29,7 +29,9 @@
 /* Spec OPCUA Part 14 define size of Nonce ( group, nonce, sequence number */
 #define SOPC_PUBSUB_SECURITY_RANDOM_LENGTH 4
 
-SOPC_Buffer* SOPC_PubSub_Security_Encrypt(const SOPC_PubSub_SecurityType* security, SOPC_Buffer* payload)
+SOPC_Buffer* SOPC_PubSub_Security_Encrypt(const SOPC_PubSub_SecurityType* security,
+                                          SOPC_Buffer* payload,
+                                          uint32_t sequenceNumber)
 {
     if (NULL == security || NULL == security->provider || NULL == security->groupKeys || NULL == payload)
     {
@@ -62,8 +64,8 @@ SOPC_Buffer* SOPC_PubSub_Security_Encrypt(const SOPC_PubSub_SecurityType* securi
     SOPC_ASSERT(SOPC_PUBSUB_SECURITY_RANDOM_LENGTH == lengthMessageRandom);
     status = SOPC_CryptoProvider_PubSubCrypt(security->provider, payload->data, payload->length,
                                              security->groupKeys->encryptKey, security->groupKeys->keyNonce,
-                                             security->msgNonceRandom, lengthMessageRandom, security->sequenceNumber,
-                                             encrypted, encrypted_size);
+                                             security->msgNonceRandom, lengthMessageRandom, sequenceNumber, encrypted,
+                                             encrypted_size);
 
     if (SOPC_STATUS_OK != status)
     {
@@ -81,7 +83,10 @@ SOPC_Buffer* SOPC_PubSub_Security_Encrypt(const SOPC_PubSub_SecurityType* securi
     return result;
 }
 
-SOPC_Buffer* SOPC_PubSub_Security_Decrypt(const SOPC_PubSub_SecurityType* security, SOPC_Buffer* src, uint32_t len)
+SOPC_Buffer* SOPC_PubSub_Security_Decrypt(const SOPC_PubSub_SecurityType* security,
+                                          SOPC_Buffer* src,
+                                          uint32_t len,
+                                          uint32_t sequenceNumber)
 {
     if (NULL == security || NULL == src || len == 0 || NULL == src->data || src->position + len > src->length)
     {
@@ -102,7 +107,7 @@ SOPC_Buffer* SOPC_PubSub_Security_Decrypt(const SOPC_PubSub_SecurityType* securi
     }
 
     // Decrypt is encrypt
-    SOPC_Buffer* buffer_clear = SOPC_PubSub_Security_Encrypt(security, buffer_encrypted);
+    SOPC_Buffer* buffer_clear = SOPC_PubSub_Security_Encrypt(security, buffer_encrypted, sequenceNumber);
 
     SOPC_Buffer_Delete(buffer_encrypted);
     return buffer_clear;

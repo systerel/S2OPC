@@ -220,7 +220,7 @@ START_TEST(test_callback_subscription)
     status = SOPC_MQTT_Send_Message(contextClient, MQTT_LIB_TOPIC_NAME[0], encoded_network_msg);
     ck_assert_int_eq(SOPC_STATUS_OK, status);
 
-    WAIT_AND_CHECK_EQ(nbReceived > 0, true, MAX_WAIT_MS);
+    WAIT_AND_CHECK_EQ(SOPC_Atomic_Int_Get(&nbReceived) > 0, true, MAX_WAIT_MS);
     SOPC_MQTT_Release_Client(contextClient);
     SOPC_Sleep(100);
     ck_assert_int_eq(SOPC_Atomic_Int_Get(&nbFatalError), 0);

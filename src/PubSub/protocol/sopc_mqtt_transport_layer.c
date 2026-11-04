@@ -53,8 +53,8 @@ struct MQTT_CONTEXT_CLIENT
     SubscriberContext subContext;
     bool hasSubscribed;
 
-    int nbReconnectTries; /* Store number of connection and reconnection tries */
-    MqttClientState* clientState;
+    int nbReconnectTries;        /* Store number of connection and reconnection tries */
+    MqttClientState clientState; /* Accessed atomically by the main thread and Paho callbacks */
     SOPC_PubSub_OnFatalError* cbFatalError;
     void* pUser; /* User Context */
 };
@@ -145,10 +145,8 @@ SOPC_ReturnStatus SOPC_MQTT_InitializeAndConnect_Client(MqttContextClient* conte
     contextClient->subContext.nbTopic = nbSubTopic;
     contextClient->hasSubscribed = false;
     contextClient->pUser = userContext;
-    contextClient->clientState = SOPC_Calloc(1, sizeof(*contextClient->clientState));
     contextClient->cbFatalError = cbFatalError;
-    SOPC_ASSERT(NULL != contextClient->clientState);
-    *contextClient->clientState = SOPC_MQTT_CLIENT_UNITIALIZED;
+    SOPC_Atomic_Int_Set((int32_t*) &contextClient->clientState, SOPC_MQTT_CLIENT_UNITIALIZED);
     memset(contextClient->clientId, 0, SOPC_MAX_LENGTH_UINT64_TO_STRING);
 
     uint64_t clientId = get_unique_client_id();
@@ -173,7 +171,7 @@ SOPC_ReturnStatus SOPC_MQTT_InitializeAndConnect_Client(MqttContextClient* conte
 
         if (SOPC_STATUS_OK == status)
         {
-            *contextClient->clientState = SOPC_MQTT_CLIENT_INITIALIZED;
+            SOPC_Atomic_Int_Set((int32_t*) &contextClient->clientState, SOPC_MQTT_CLIENT_INITIALIZED);
             MQTTAsync_setCallbacks(contextClient->client, contextClient, cb_connexion_lost, cb_msg_arrived,
                                    cbDeliveryComplete);
             options.keepAliveInterval = MQTT_LIB_KEEPALIVE;
@@ -193,7 +191,7 @@ SOPC_ReturnStatus SOPC_MQTT_InitializeAndConnect_Client(MqttContextClient* conte
             {
                 SOPC_Logger_TraceError(SOPC_LOG_MODULE_PUBSUB, "Client connect request wasn't accepted");
                 status = SOPC_STATUS_NOK;
-                *contextClient->clientState = SOPC_MQTT_CLIENT_FAILED_CONNECT;
+                SOPC_Atomic_Int_Set((int32_t*) &contextClient->clientState, SOPC_MQTT_CLIENT_FAILED_CONNECT);
             }
         }
     }
@@ -216,7 +214,7 @@ SOPC_ReturnStatus SOPC_MQTT_Create_Client(MqttContextClient** contextClient)
 void SOPC_MQTT_Release_Client(MqttContextClient* contextClient)
 {
     SOPC_ASSERT(NULL != contextClient);
-    if (NULL != contextClient->clientState)
+    if (NULL != contextClient->client)
     {
         if (MQTTAsync_isConnected(contextClient->client))
         {
@@ -234,7 +232,8 @@ void SOPC_MQTT_Release_Client(MqttContextClient* contextClient)
             }
             else
             {
-                while (SOPC_MQTT_CLIENT_DISCONNECTED != *contextClient->clientState)
+                while (SOPC_MQTT_CLIENT_DISCONNECTED !=
+                       (MqttClientState) SOPC_Atomic_Int_Get((int32_t*) &contextClient->clientState))
                 {
                     SOPC_Sleep(POLLING_CYCLE_MS);
                 }
@@ -244,8 +243,6 @@ void SOPC_MQTT_Release_Client(MqttContextClient* contextClient)
 
         MQTTAsync_destroy(&contextClient->client);
         contextClient->client = NULL;
-        SOPC_Free(contextClient->clientState);
-        contextClient->clientState = NULL;
     }
     SOPC_Free(contextClient);
 }
@@ -261,11 +258,12 @@ bool SOPC_MQTT_Client_Is_Connected(MqttContextClient* contextClient)
 
 MqttClientState SOPC_MQTT_Client_Get_State(MqttContextClient* contextClient)
 {
-    if (NULL == contextClient || NULL == contextClient->clientState)
+    if (NULL == contextClient)
     {
         return SOPC_MQTT_CLIENT_UNITIALIZED;
     }
-    return *contextClient->clientState;
+
+    return (MqttClientState) SOPC_Atomic_Int_Get((int32_t*) &contextClient->clientState);
 }
 
 /************************************************************************/
@@ -288,7 +286,7 @@ static void cb_subscribe_on_connexion_success(void* context, MQTTAsync_successDa
     }
     SOPC_Logger_TraceDebug(SOPC_LOG_MODULE_PUBSUB, "Mqtt client %s successfully connected to the server",
                            contextClient->clientId);
-    *contextClient->clientState = SOPC_MQTT_CLIENT_CONNECTED;
+    SOPC_Atomic_Int_Set((int32_t*) &contextClient->clientState, SOPC_MQTT_CLIENT_CONNECTED);
 }
 
 static int cb_msg_arrived(void* context, char* topic, int topicLen, MQTTAsync_message* message)
@@ -316,7 +314,7 @@ static void cb_on_connexion_failed(void* context, MQTTAsync_failureData* respons
     int code = (NULL == response ? 0 : response->code);
     SOPC_Logger_TraceError(SOPC_LOG_MODULE_PUBSUB, "Mqtt client %s connection failed, error code %d",
                            contextClient->clientId, code);
-    *contextClient->clientState = SOPC_MQTT_CLIENT_FAILED_CONNECT;
+    SOPC_Atomic_Int_Set((int32_t*) &contextClient->clientState, SOPC_MQTT_CLIENT_FAILED_CONNECT);
 
     // If the connection failed due to a Broker restart, there are high chances
     // that "reconnect" will never succeed and get stuck. Notify the application.
@@ -350,7 +348,7 @@ static void cb_connexion_lost(void* context, char* cause)
                                    res);
         }
     }
-    *contextClient->clientState = SOPC_MQTT_CLIENT_LOST_CONNECTION;
+    SOPC_Atomic_Int_Set((int32_t*) &contextClient->clientState, SOPC_MQTT_CLIENT_LOST_CONNECTION);
 }
 
 static void cb_disconnect_failed(void* context, MQTTAsync_failureData* response)
@@ -361,14 +359,14 @@ static void cb_disconnect_failed(void* context, MQTTAsync_failureData* response)
                            "Mqtt client %s failed to disconnect, failure code %d. consider client hase disconnected "
                            "anyway and release memory",
                            contextClient->clientId, response->code);
-    *contextClient->clientState = SOPC_MQTT_CLIENT_DISCONNECTED;
+    SOPC_Atomic_Int_Set((int32_t*) &contextClient->clientState, SOPC_MQTT_CLIENT_DISCONNECTED);
 }
 static void cb_disconnect_success(void* context, MQTTAsync_successData* response)
 {
     SOPC_UNUSED_ARG(response);
     MqttContextClient* contextClient = (MqttContextClient*) context;
     SOPC_Logger_TraceDebug(SOPC_LOG_MODULE_PUBSUB, "Mqtt client %s succeed to disconnect", contextClient->clientId);
-    *contextClient->clientState = SOPC_MQTT_CLIENT_DISCONNECTED;
+    SOPC_Atomic_Int_Set((int32_t*) &contextClient->clientState, SOPC_MQTT_CLIENT_DISCONNECTED);
 }
 
 /* Set topic to subscribe if nbSubTopic superior to 0 */

@@ -30,6 +30,7 @@
 
 #include "sopc_crypto_provider.h"
 #include "sopc_enums.h"
+#include "sopc_mutexes.h"
 #include "sopc_pubsub_conf.h"
 #include "sopc_pubsub_sks.h"
 
@@ -45,6 +46,9 @@ typedef struct SOPC_PubSub_SecurityType
     SOPC_ExposedBuffer* msgNonceRandom;
     uint32_t sequenceNumber;
     bool sequenceNumberSet;
+    /* SequenceNumber and SequenceNumberSet are shared between MQTT reception thread and timeout thread.
+     * SequenceNumberMutex is NULL when the subscriber has no MQTT connection. */
+    SOPC_Mutex* sequenceNumberMutex;
 } SOPC_PubSub_SecurityType;
 
 /**
@@ -77,9 +81,12 @@ void SOPC_PubSub_Security_Clear(SOPC_PubSub_SecurityType* security);
  *
  * \param security SOPC_PubSub_SecurityType object containing SecurityProfile and Keys. Should not be NULL.
  * \param payload buffer to encrypt. Data starting from position 0 are encrypted. Should not be NULL.
+ * \param sequenceNumber sequence number of the message to encrypt.
  * \return If succeed, a buffer which receive the encrypted data. Otherwise return NULL.
  */
-SOPC_Buffer* SOPC_PubSub_Security_Encrypt(const SOPC_PubSub_SecurityType* security, SOPC_Buffer* payload);
+SOPC_Buffer* SOPC_PubSub_Security_Encrypt(const SOPC_PubSub_SecurityType* security,
+                                          SOPC_Buffer* payload,
+                                          uint32_t sequenceNumber);
 
 /**
  * \brief Decrypt the payload of a buffer
@@ -87,9 +94,13 @@ SOPC_Buffer* SOPC_PubSub_Security_Encrypt(const SOPC_PubSub_SecurityType* securi
  * \param keys object containing crypto function and keys to encrypt.
  * \param src buffer to decrypt. Data to decrypt starts from current position of this buffer.
  * \param size number of byte to decrypt. Remaining byte of the given buffer should be equal or greater.
+ * \param sequenceNumber sequence number read from the received message.
  * \return If succeed, the returned buffer contains only the decrypted payload. Otherwise return NULL.
  */
-SOPC_Buffer* SOPC_PubSub_Security_Decrypt(const SOPC_PubSub_SecurityType* keys, SOPC_Buffer* src, uint32_t size);
+SOPC_Buffer* SOPC_PubSub_Security_Decrypt(const SOPC_PubSub_SecurityType* keys,
+                                          SOPC_Buffer* src,
+                                          uint32_t size,
+                                          uint32_t sequenceNumber);
 
 /**
  * \brief Get the size of signature.

@@ -424,6 +424,7 @@ static bool Network_Layer_DataSetMessage_Is_Flags2_Enabled(SOPC_DataSet_LL_UadpD
 }
 
 static bool SOPC_Is_UInt32_Sequence_Number_Newer(uint32_t received, uint32_t processed)
+
 {
     // See Spec v1.05.03 OPC UA Part 14 - Table 135
     // For SequenceNumber the following formula shall be used:
@@ -437,6 +438,7 @@ static bool SOPC_Is_UInt32_Sequence_Number_Newer(uint32_t received, uint32_t pro
 
     /* We actually don't make difference between results above upper bound and between lower and upper bound
      * because we don't handle reordering message */
+
     return diff < 1073741824;
 }
 
@@ -1282,7 +1284,8 @@ SOPC_NetworkMessage_Error_Code SOPC_UADP_NetworkMessage_BuildFinalMessage(SOPC_P
     // Encrypt the Payload if encrypt is enabled
     if (encryptedEnabled && SOPC_STATUS_OK == status && (*buffer_payload)->length > 0)
     {
-        SOPC_Buffer* payload_encrypted = SOPC_PubSub_Security_Encrypt(security, *buffer_payload);
+        SOPC_Buffer* payload_encrypted =
+            SOPC_PubSub_Security_Encrypt(security, *buffer_payload, security->sequenceNumber);
         if (NULL == payload_encrypted)
         {
             status = SOPC_STATUS_NOK;
@@ -1739,6 +1742,30 @@ Decode_GroupHeader(SOPC_Buffer* buffer,
     return code;
 }
 
+static bool Network_CheckAndUpdateSecuritySequenceNumber(SOPC_PubSub_SecurityType* security, uint32_t receivedSN)
+{
+    if (NULL != security->sequenceNumberMutex)
+    {
+        SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Lock(security->sequenceNumberMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+    }
+
+    bool isNewer =
+        !security->sequenceNumberSet || SOPC_Is_UInt32_Sequence_Number_Newer(receivedSN, security->sequenceNumber);
+    if (isNewer)
+    {
+        security->sequenceNumber = receivedSN;
+        security->sequenceNumberSet = true;
+    }
+
+    if (NULL != security->sequenceNumberMutex)
+    {
+        SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Unlock(security->sequenceNumberMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+    }
+    return isNewer;
+}
+
 static SOPC_STRONG_INLINE SOPC_NetworkMessage_Error_Code
 Decode_SecurityHeader(SOPC_Buffer* buffer,
                       SOPC_Buffer** buffer_payload,
@@ -1875,16 +1902,10 @@ Decode_SecurityHeader(SOPC_Buffer* buffer,
         code = checkAndGetErrorCode(status, SOPC_UADP_NetworkMessage_Error_Read_SeqNum_Failed);
     }
 
-    if (SOPC_STATUS_OK == status && security->sequenceNumberSet &&
-        !SOPC_Is_UInt32_Sequence_Number_Newer(securityMessageNonceSequenceNumber, security->sequenceNumber))
+    if (SOPC_STATUS_OK == status &&
+        !Network_CheckAndUpdateSecuritySequenceNumber(security, securityMessageNonceSequenceNumber))
     {
         set_status_default(&status, &code, SOPC_UADP_NetworkMessage_Error_Read_SeqNum_Failed);
-    }
-
-    if (SOPC_STATUS_OK == status)
-    {
-        security->sequenceNumber = securityMessageNonceSequenceNumber;
-        security->sequenceNumberSet = true;
     }
 
     // Note: security footer not used for now
@@ -1913,7 +1934,10 @@ Decode_SecurityHeader(SOPC_Buffer* buffer,
                 security->msgNonceRandom = securityMessageNonce;
                 // This function decrypt "sizePayload" bytes of the buffer from current position
                 // Crypted data are replace by clear data in the buffer
-                *buffer_payload = SOPC_PubSub_Security_Decrypt(security, buffer, sizePayload);
+                // Use the sequence number already validated by Network_CheckAndUpdateSecuritySequenceNumber
+                // to avoid accessing the shared sequence number during decryption.
+                *buffer_payload =
+                    SOPC_PubSub_Security_Decrypt(security, buffer, sizePayload, securityMessageNonceSequenceNumber);
                 security->msgNonceRandom = NULL;
             }
             if (NULL == *buffer_payload)
