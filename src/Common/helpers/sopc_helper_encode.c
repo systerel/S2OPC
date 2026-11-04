@@ -70,11 +70,17 @@ static int hexlify(const unsigned char* src, char* dst, size_t n)
     return (int) n;
 }
 
-// Scan src up to maxLen and return its length if a '\0' is found
+// Scan src up to maxLen and return its length if a '\0' is found.
+// Bytes are read one by one and the scan stops at the first '\0': unlike memchr() in C99,
+// this never reads beyond the end of a string shorter than maxLen.
 static size_t sopc_strnlen(const char* src, size_t maxLen)
 {
-    const void* p = memchr(src, '\0', maxLen);
-    return (NULL != p) ? (size_t)((const char*) p - src) : maxLen;
+    size_t len = 0;
+    while (len < maxLen && '\0' != src[len])
+    {
+        len++;
+    }
+    return len;
 }
 
 // You should allocate strlen(src)/2 in dst. n is strlen(dst)
