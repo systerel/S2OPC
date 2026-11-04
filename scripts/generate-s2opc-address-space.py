@@ -1890,8 +1890,11 @@ def generate_address_space(is_const_addspace, no_dt_definition, source, out):
                     out.write(',\n')
                 out.write('};\n')
             else:
-                out.write('// Unused variable but it is still necessary to link the loader of embedded address space\n')
-                out.write('SOPC_Variant* SOPC_Embedded_VariableVariant = NULL;\n')
+                # Keep the array type declared by users (extern SOPC_Variant SOPC_Embedded_VariableVariant[]):
+                # defining it as a pointer is an incompatible declaration (undefined behavior, -Wlto-type-mismatch).
+                # A zero-length array is not valid C99, hence the unused single element.
+                out.write('// Unused variable (SOPC_Embedded_VariableVariant_nb is 0) but it is still necessary to link the loader of embedded address space\n')
+                out.write('SOPC_Variant SOPC_Embedded_VariableVariant[1];\n')
 
             if is_const_addspace :
                 out.write('SOPC_GCC_DIAGNOSTIC_RESTORE\n')
