@@ -334,6 +334,11 @@ SOPC_ReturnStatus SOPC_HelperEncode_Base64(const SOPC_Byte* pInput, size_t input
     {
         return SOPC_STATUS_NOK;
     }
+    // mbedTLS sets buffer_len to SIZE_MAX when the encoded length would overflow a size_t
+    if (0 == buffer_len || SIZE_MAX == buffer_len)
+    {
+        return SOPC_STATUS_INVALID_PARAMETERS;
+    }
 
     // Allocate buffer
     *ppOut = SOPC_Calloc(buffer_len, sizeof(char));
