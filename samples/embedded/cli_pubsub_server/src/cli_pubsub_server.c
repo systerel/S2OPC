@@ -61,6 +61,7 @@
 #include "sopc_logger.h"
 #include "sopc_macros.h"
 #include "sopc_mem_alloc.h"
+#include "sopc_mutexes.h"
 #include "sopc_pki_stack.h"
 #include "sopc_pub_scheduler.h"
 #include "sopc_pubsub_sks.h"
@@ -105,6 +106,9 @@ extern SOPC_Variant SOPC_Embedded_VariableVariant[];
 /**               SERVER VARIABLES CONTENT         */
 /***************************************************/
 static int32_t gStopped = true;
+/* The CLI thread may be blocked waiting for input if the server stops externally.
+ * Only join it when the CLI itself initiated the shutdown through "quit". */
+static int32_t gCliQuitRequested = false;
 static SOPC_Thread CLI_thread;
 
 static SOPC_Endpoint_Config* g_epConfig = NULL;
@@ -132,7 +136,9 @@ static bool gPubStarted = false;
 static bool gSubStarted = false;
 static SOPC_PubSubState gSubOperational = SOPC_PubSubState_Disabled;
 // Date of last reception on Sub
+/* Updated by the subscriber callback and read by the CLI thread. */
 static SOPC_HighRes_TimeReference* gLastReceptionDateMs = NULL;
+static SOPC_Mutex gLastReceptionDateMutex = SOPC_INVALID_MUTEX;
 SOPC_SKManager* g_skmanager = NULL;
 
 /***************************************************/
@@ -193,7 +199,9 @@ typedef struct WriterIdState
     uint16_t groupId;
     SOPC_PubSubState state;
 } WriterIdState;
+/* Shared by the subscriber callback and the CLI info command. */
 static WriterIdState writerIdStates[NB_MAX_SUB_WRITERS] = {0};
+static SOPC_Mutex gSubStateMutex = SOPC_INVALID_MUTEX;
 
 /***************************************************/
 static const char* subStateToString(SOPC_PubSubState state)
@@ -216,6 +224,8 @@ static const char* subStateToString(SOPC_PubSubState state)
 static const char* subWriterIdStateToString(uint16_t groupId, uint16_t writerId)
 {
     SOPC_PubSubState state = SOPC_PubSubState_Error;
+    SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Lock(&gSubStateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
     for (int i = 0; i < NB_MAX_SUB_WRITERS; i++)
     {
         if (writerIdStates[i].writerId == writerId && writerIdStates[i].groupId == groupId)
@@ -223,6 +233,8 @@ static const char* subWriterIdStateToString(uint16_t groupId, uint16_t writerId)
             state = writerIdStates[i].state;
         }
     }
+    mutexStatus = SOPC_Mutex_Unlock(&gSubStateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
     switch (state)
     {
     case SOPC_PubSubState_Disabled:
@@ -649,7 +661,12 @@ static bool Server_SetTargetVariables(const OpcUa_WriteValue* lwv, const int32_t
         return true;
     }
 
+    /* The reception timestamp is also read from the CLI thread. */
+    SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Lock(&gLastReceptionDateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
     SOPC_HighRes_TimeReference_GetTime(gLastReceptionDateMs);
+    mutexStatus = SOPC_Mutex_Unlock(&gLastReceptionDateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
 
     /* Encapsulate the WriteValues in a WriteRequest and send it as a local service,
      * acknowledge before the toolkit answers */
@@ -870,7 +887,12 @@ void SOPC_Platform_Main(void)
     status = SOPC_CommonHelper_Initialize(&logConfig, NULL);
     SOPC_ASSERT(SOPC_STATUS_OK == status && "SOPC_CommonHelper_Initialize failed");
 
+    status = SOPC_Mutex_Initialization(&gLastReceptionDateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == status && "SOPC_Mutex_Initialization failed");
+    status = SOPC_Mutex_Initialization(&gSubStateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == status && "SOPC_Mutex_Initialization failed");
     gLastReceptionDateMs = SOPC_HighRes_TimeReference_Create();
+    SOPC_ASSERT(NULL != gLastReceptionDateMs && "SOPC_HighRes_TimeReference_Create failed");
 
     setupServer();
     setupPubSub();
@@ -901,13 +923,31 @@ void SOPC_Platform_Main(void)
 
     SOPC_Atomic_Int_Set(&gStopped, 1);
 
+    /* StopServer may still be waiting on a server-config mutex after the serverStopped_cb
+     * has set gStopped. Join the CLI thread before destroying that mutex. Do not join on
+     * an external shutdown: SOPC_Shell_ReadLine may still be waiting for user input. */
+    if (SOPC_Atomic_Int_Get(&gCliQuitRequested) != 0)
+    {
+        status = SOPC_Thread_Join(&CLI_thread);
+        SOPC_ASSERT(SOPC_STATUS_OK == status && "SOPC_Thread_Join CLI failed");
+    }
+
     clearPubSub();
     clearServer();
 
     LOG_DEBUG("SOPC_CommonHelper_Clear");
     SOPC_CommonHelper_Clear();
 
+    /* The subscriber has stopped, and no further callback may update the date. */
+    status = SOPC_Mutex_Lock(&gLastReceptionDateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == status);
     SOPC_HighRes_TimeReference_Delete(&gLastReceptionDateMs);
+    status = SOPC_Mutex_Unlock(&gLastReceptionDateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == status);
+    status = SOPC_Mutex_Clear(&gLastReceptionDateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == status);
+    status = SOPC_Mutex_Clear(&gSubStateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == status);
 
     LOG_INFO("# Info: Server closed.\n");
 
@@ -941,7 +981,7 @@ static int cmd_demo_info(WordList* pList)
 
     PRINT("S2OPC PubSub+Server demo status\n");
     PRINT("Server endpoint       : %s\n", CONFIG_SOPC_ENDPOINT_ADDRESS);
-    PRINT("Server running        : %s\n", YES_NO(gStopped == 0));
+    PRINT("Server running        : %s\n", YES_NO(SOPC_Atomic_Int_Get(&gStopped) == 0));
     PRINT("Server const@space    : %s\n", YES_NO(sopc_embedded_is_const_addspace));
     PRINT("Server toolkit version: %s\n", SOPC_TOOLKIT_VERSION);
     PRINT("Server src commit     : %s\n", buildInfo.buildSrcCommit);
@@ -950,11 +990,21 @@ static int cmd_demo_info(WordList* pList)
     PRINT("Publisher address     : %s\n", CONFIG_SOPC_PUBLISHER_ADDRESS);
     PRINT("Publisher running     : %s\n", YES_NO(gPubStarted));
     PRINT("Publisher period      : %d ms\n", CONFIG_SOPC_PUBLISHER_PERIOD_US / 1000);
-    PRINT("Subscriber            : %s : %s\n", CONFIG_SOPC_SUBSCRIBER_ADDRESS, subStateToString(gSubOperational));
-    if (gSubOperational == SOPC_PubSubState_Operational)
+    /* Snapshot the subscriber state while the reception callback may update it. */
+    SOPC_ReturnStatus subStateMutexStatus = SOPC_Mutex_Lock(&gSubStateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == subStateMutexStatus);
+    const SOPC_PubSubState subState = gSubOperational;
+    subStateMutexStatus = SOPC_Mutex_Unlock(&gSubStateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == subStateMutexStatus);
+    PRINT("Subscriber            : %s : %s\n", CONFIG_SOPC_SUBSCRIBER_ADDRESS, subStateToString(subState));
+    if (subState == SOPC_PubSubState_Operational)
     {
-        int delta_ms = (int) (SOPC_HighRes_TimeReference_DeltaUs(gLastReceptionDateMs, NULL) / 1000);
-        PRINT(" -> Last Rcp: %d ms\n", delta_ms);
+        SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Lock(&gLastReceptionDateMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+        const int64_t deltaUs = SOPC_HighRes_TimeReference_DeltaUs(gLastReceptionDateMs, NULL);
+        mutexStatus = SOPC_Mutex_Unlock(&gLastReceptionDateMutex);
+        SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+        PRINT(" -> Last Rcp: %d ms\n", (int) (deltaUs / 1000));
 
         if (pPubSubConfig != NULL)
         {
@@ -1071,9 +1121,10 @@ static void cb_SetSubStatus(const SOPC_Conf_PublisherId* pubId,
                             uint16_t writerId,
                             SOPC_PubSubState state)
 {
+    SOPC_ReturnStatus mutexStatus = SOPC_Mutex_Lock(&gSubStateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
     if (pubId == NULL)
     {
-        PRINT("New Sub state: %d\n", (int) state);
         gSubOperational = state;
     }
     else
@@ -1097,6 +1148,17 @@ static void cb_SetSubStatus(const SOPC_Conf_PublisherId* pubId,
             writerIdStates[freeIndex].writerId = writerId;
             writerIdStates[freeIndex].groupId = groupId;
         }
+    }
+    mutexStatus = SOPC_Mutex_Unlock(&gSubStateMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == mutexStatus);
+
+    /* Never invoke application callbacks or print while holding the state lock. */
+    if (pubId == NULL)
+    {
+        PRINT("New Sub state: %d\n", (int) state);
+    }
+    else
+    {
         PRINT("New Sub state for GroupId %d WriterId %d: %d\n", (int) groupId, (int) writerId, (int) state);
     }
 }
@@ -1339,6 +1401,9 @@ static int cmd_demo_queue(WordList* pList)
 static int cmd_demo_quit(WordList* pList)
 {
     SOPC_UNUSED_ARG(pList);
+    /* Advertise that the CLI is responsible for shutdown before StopServer can notify
+     * the main thread. The main thread must then wait for this callback to return. */
+    SOPC_Atomic_Int_Set(&gCliQuitRequested, true);
     if (gPubStarted)
     {
         SOPC_PubScheduler_Stop();
