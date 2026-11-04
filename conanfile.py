@@ -25,11 +25,11 @@ class CompressorRecipe(ConanFile):
     generators = ("CMakeToolchain", "CMakeDeps")
 
     def requirements(self):
-        self.requires("expat/2.9.0")
-        self.requires("mbedtls/3.6.7")
-        self.requires("cyclone-common/2.6.0@systerel+s2opc/default")
-        self.requires("cyclone-crypto/2.6.0@systerel+s2opc/default")
-        self.requires("paho-mqtt-c/1.3.4")
+        self.requires("expat/2.11.0")
+        self.requires("mbedtls/3.6.8")
+        self.requires("cyclone_common/2.6.8@systerel+s2opc/default")
+        self.requires("cyclone_crypto/2.6.8@systerel+s2opc/default")
+        self.requires("paho-mqtt-c/1.3.16")
         self.requires("libcheck/0.14.0@systerel+s2opc/default")
         self.requires("doxygen/1.12.0")
 

@@ -1,5 +1,5 @@
 @REM Uncomment or set variables to build without build_s2opc script
-@REM set PAHO_DIR=%~dp0..\paho.mqtt.c-1.3.15
+@REM set PAHO_DIR=%~dp0..\paho.mqtt.c-1.3.16
 @REM set PAHO_INSTALL_DIR="%PAHO_DIR%\install"
 @REM set VS_VERSION="Visual Studio 15 2017 Win64"
 @REM set CONFIG="Release"

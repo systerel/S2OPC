@@ -246,16 +246,16 @@ At the end of build process, the binary is available here `build/bin/pubsub_serv
 
 ## S2OPC Linux compilation
 
-Tested under Debian 11.
+Tested under Debian 12.
 Prerequisites:
 - Make (tested with GNU Make version 4.3)
 - CMake (>= 3.12, tested with CMake version 3.31.12)
 - GCC (tested with GCC version 15.3.0)
-- [Mbedtls](https://tls.mbed.org/)(>= 3.6, tested with mbedtls version 3.6.7 compiled with CMake) or [CycloneCRYPTO](https://gitlab.com/systerel/S2OPC/-/wikis/compilation/Compilation-of-CycloneCRYPTO-(Linux)) (tested with version 2.6.0)
+- [Mbedtls](https://tls.mbed.org/)(>= 3.6, tested with mbedtls version 3.6.8 compiled with CMake) or [CycloneCRYPTO](https://gitlab.com/systerel/S2OPC/-/wikis/compilation/Compilation-of-CycloneCRYPTO-(Linux)) (tested with version 2.6.8)
 - [Check](https://libcheck.github.io/check/)(tested with libcheck version 0.14 compiled with CMake)
-- [expat](https://github.com/libexpat/libexpat)(tested with libexpat version 2.9.0 compiled with CMake)
+- [expat](https://github.com/libexpat/libexpat)(tested with libexpat version 2.11.0 compiled with CMake)
 - Python3 (tested with version 3.13.11, >= 3.10 for PyS2OPC compatibility)
-- [Paho](https://github.com/eclipse/paho.mqtt.c) only needed for PubSub with MQTT (tested with version 1.3.4 compiled with CMake)
+- [Paho](https://github.com/eclipse-paho/paho.mqtt.c) only needed for PubSub with MQTT (tested with version 1.3.16 compiled with CMake)
 
 To build S2OPC library, samples and tests with default configuration on current stable release:
 ```
@@ -287,11 +287,11 @@ Prerequisites:
 - Visual Studio (tested with Visual Studio 2017)
 - CMake (tested with CMake version 3.16.2 and 3.22.2)
 - Python3 (tested with Python version >= 3.10)
-- [mbedtls](https://tls.mbed.org/) (>= 3.6, tested with mbedtls version 3.6.7 compiled with CMake)
-- [expat](https://libexpat.github.io/) (tested with expat version 2.9.0 compiled with CMake)
+- [mbedtls](https://tls.mbed.org/) (>= 3.6, tested with mbedtls version 3.6.8 compiled with CMake)
+- [expat](https://libexpat.github.io/) (tested with expat version 2.11.0 compiled with CMake)
 - [check](https://libcheck.github.io/check/) (tested with libcheck version 0.14 compiled with CMake)
 - Python3 (tested with version 3.13.6, >= 3.10 for PyS2OPC compatibility)
-- [Paho](https://github.com/eclipse/paho.mqtt.c) only needed for PubSub with MQTT (tested with version 1.3.15 compiled with CMake)
+- [Paho](https://github.com/eclipse/paho.mqtt.c) only needed for PubSub with MQTT (tested with version 1.3.16 compiled with CMake)
 
 To build S2OPC libraries and tests with default configuration on current stable release, you can use the build_s2opc.bat script by adapting few parameters through environment variables:
 - Paths to external libraries source directory: MbedTLS, Expat (optional: needed for XML parsing features only), Check (optional: needed for S2OPC unit tests), Paho (optional: needed for S2OPC PubSub MQTT). Set the  MBEDTLS_DIR, EXPAT_DIR, CHECK_DIR and PAHO_DIR variables.

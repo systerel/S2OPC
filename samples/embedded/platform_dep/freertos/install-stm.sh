@@ -99,10 +99,10 @@ echo "[II] LWIP TX buffer DMA synchronization patch"
 
 
 if [ ${OPT_CRYPTO} == "mbedtls" ]; then
-    # install Mbedtls version 3.6.6 if not already installed
+    # install Mbedtls version 3.6.8 if not already installed
     if [ ! -d "${FREERTOS_CORE_DIR}/../Middlewares/Third_Party/mbedTLS" ]; then
-        version=3.6.6
-        archiveSha256=8fb65fae8dcae5840f793c0a334860a411f884cc537ea290ce1c52bb64ca007a
+        version=3.6.8
+        archiveSha256=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
         wget https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-${version}/mbedtls-${version}.tar.bz2 -O mbedtls-${version}.tar.bz2
         # check sha of received archive
         echo "${archiveSha256} mbedtls-${version}.tar.bz2" | sha256sum --status --check || exit 1

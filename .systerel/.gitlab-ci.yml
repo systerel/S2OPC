@@ -226,11 +226,11 @@ hil-test:
 
 .build-linux: &build_linux
   stage: build
-  image: docker.aix.systerel.fr/c838/build@sha256:4417afb168c67891a2c523d03e659e957e88b1e339b85800e6443a61a85b0d1a # digest of build:2.1
+  image: docker.aix.systerel.fr/c838/build@sha256:96a40c8da4c51016e01051b095382ed1c2dee2ceaa6ebd70a6bfcd67f0919bc6 # digest of build:2.2
   script:
     - &build_command_line './build.sh || exit 1'
   variables: &build_linux_variables
-    DOCKER_DIGEST: 'sha256:4417afb168c67891a2c523d03e659e957e88b1e339b85800e6443a61a85b0d1a'
+    DOCKER_DIGEST: 'sha256:96a40c8da4c51016e01051b095382ed1c2dee2ceaa6ebd70a6bfcd67f0919bc6'
     BUILD_DIR: build
   artifacts:
     name: 'bin-${CI_COMMIT_REF_SLUG}_${CI_COMMIT_SHA}_job${CI_JOB_ID}'

@@ -10,16 +10,16 @@
 @IF not %ERRORLEVEL% == 0 exit /B
 @
 @REM Adapt path to extracted expat library CMakeLists.txt directory path
-@IF NOT DEFINED EXPAT_DIR set "EXPAT_DIR=%CURRENT_DIR%..\libexpat-R_2_9_0\expat"
+@IF NOT DEFINED EXPAT_DIR set "EXPAT_DIR=%CURRENT_DIR%..\libexpat-R_2_11_0\expat"
 @set EXPAT_INSTALL_DIR="%EXPAT_DIR%\install"
 @
 @REM Adapt path to extracted mbedtls library CMakeLists.txt directory path
-@IF NOT DEFINED MBEDTLS_DIR set "MBEDTLS_DIR=%CURRENT_DIR%..\mbedtls-3.6.7"
+@IF NOT DEFINED MBEDTLS_DIR set "MBEDTLS_DIR=%CURRENT_DIR%..\mbedtls-3.6.8"
 @set MBEDTLS_INSTALL_DIR="%MBEDTLS_DIR%\install"
 @IF not %ERRORLEVEL% == 0 exit /B
 @
 @REM Adapt path to extracted paho library CMakeLists.txt directory path
-@IF NOT DEFINED PAHO_DIR set "PAHO_DIR=%CURRENT_DIR%..\paho.mqtt.c-1.3.15"
+@IF NOT DEFINED PAHO_DIR set "PAHO_DIR=%CURRENT_DIR%..\paho.mqtt.c-1.3.16"
 @set PAHO_INSTALL_DIR="%PAHO_DIR%\install"
 @IF not %ERRORLEVEL% == 0 exit /B
 @
