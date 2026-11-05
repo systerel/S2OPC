@@ -21,7 +21,7 @@
 
  File Name            : service_set_discovery_server.c
 
- Date                 : 16/09/2026 08:15:27
+ Date                 : 05/11/2026 16:51:16
 
  C Translator Version : tradc Java V2.0 (2026-09-14)
 
@@ -295,6 +295,8 @@ void service_set_discovery_server__treat_find_servers_on_network_request(
 void service_set_discovery_server__treat_register_server2_request(
    const constants__t_msg_i service_set_discovery_server__req_msg,
    const constants__t_msg_i service_set_discovery_server__resp_msg,
+   const t_bool service_set_discovery_server__p_is_local,
+   const constants__t_channel_config_idx_i service_set_discovery_server__p_channel_config_idx,
    constants_statuscodes_bs__t_StatusCode_i * const service_set_discovery_server__ret) {
    {
       t_bool service_set_discovery_server__l_is_online;
@@ -310,6 +312,12 @@ void service_set_discovery_server__treat_register_server2_request(
          &service_set_discovery_server__l_mdns_config_index,
          &service_set_discovery_server__l_registered_server,
          &service_set_discovery_server__l_mdns_config);
+      if (*service_set_discovery_server__ret == constants_statuscodes_bs__e_sc_ok &&
+         service_set_discovery_server__p_is_local == false) {
+         msg_register_server2__check_register_server2_caller(service_set_discovery_server__l_registered_server,
+            service_set_discovery_server__p_channel_config_idx,
+            service_set_discovery_server__ret);
+      }
       if (*service_set_discovery_server__ret == constants_statuscodes_bs__e_sc_ok) {
          service_register_server2__register_server2_remove(service_set_discovery_server__l_registered_server);
          if (service_set_discovery_server__l_is_online == true) {

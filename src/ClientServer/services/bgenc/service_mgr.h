@@ -21,9 +21,9 @@
 
  File Name            : service_mgr.h
 
- Date                 : 05/10/2026 12:04:49
+ Date                 : 05/11/2026 16:51:15
 
- C Translator Version : tradc Java V1.2 (06/02/2022)
+ C Translator Version : tradc Java V2.0 (2026-09-14)
 
 ******************************************************************************/
 
@@ -160,6 +160,8 @@ extern void service_mgr__local_client_discovery_service_request(
    constants__t_client_request_handle_i * const service_mgr__req_handle);
 extern void service_mgr__treat_discovery_service_req(
    const constants__t_endpoint_config_idx_i service_mgr__endpoint_config_idx,
+   const t_bool service_mgr__p_is_local,
+   const constants__t_channel_config_idx_i service_mgr__p_channel_config_idx,
    const constants__t_msg_type_i service_mgr__req_typ,
    const constants__t_msg_i service_mgr__req_msg,
    const constants__t_msg_i service_mgr__resp_msg,

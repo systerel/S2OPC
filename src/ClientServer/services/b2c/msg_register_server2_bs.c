@@ -19,12 +19,18 @@
 
 #include "msg_register_server2_bs.h"
 
+#include <inttypes.h>
 #include <string.h>
 
 #include "opcua_statuscodes.h"
+#include "sopc_crypto_profiles.h"
 #include "sopc_helper_string.h"
+#include "sopc_key_cert_pair.h"
+#include "sopc_logger.h"
 #include "sopc_macros.h"
 #include "sopc_mem_alloc.h"
+#include "sopc_pki_stack.h"
+#include "sopc_toolkit_config_internal.h"
 #include "sopc_types.h"
 
 /*------------------------
@@ -236,5 +242,84 @@ void msg_register_server2_bs__set_register_server2_resp_configuration_results(
                 resp->ConfigurationResults[i] = OpcUa_BadNotSupported;
             }
         }
+    }
+}
+
+/* Returns true if the ApplicationUri of the peer certificate held by pCertHolder is serverUri */
+static bool is_peer_certificate_uri(SOPC_CertHolder* pCertHolder, const char* serverUri)
+{
+    SOPC_CertificateList* pCert = NULL;
+    SOPC_PKI_LeafProfile* pLeafProfile = NULL;
+    uint32_t error = 0;
+
+    SOPC_ReturnStatus status = SOPC_KeyCertPair_GetCertCopy(pCertHolder, &pCert);
+    if (SOPC_STATUS_OK == status)
+    {
+        // Empty profile: only the URI of the subjectAltName is checked (PKI validation already done on OPN)
+        status = SOPC_PKIProvider_CreateLeafProfile(NULL, &pLeafProfile);
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = SOPC_PKIProvider_LeafProfileSetURI(pLeafProfile, serverUri);
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = SOPC_PKIProvider_CheckLeafCertificate(pCert, pLeafProfile, &error, NULL);
+    }
+    SOPC_PKIProvider_DeleteLeafProfile(&pLeafProfile);
+    SOPC_KeyManager_Certificate_Free(pCert);
+    return SOPC_STATUS_OK == status;
+}
+
+void msg_register_server2_bs__check_register_server2_caller(
+    const constants__t_RegisteredServer_i msg_register_server2_bs__p_registered_server,
+    const constants__t_channel_config_idx_i msg_register_server2_bs__p_channel_config_idx,
+    constants_statuscodes_bs__t_StatusCode_i* const msg_register_server2_bs__p_sc)
+{
+    const OpcUa_RegisteredServer* regServ = msg_register_server2_bs__p_registered_server;
+    const char* serverUri = SOPC_String_GetRawCString(&regServ->ServerUri);
+    SOPC_SecureChannel_Config* pSCCfg =
+        SOPC_ToolkitServer_GetSecureChannelConfig(msg_register_server2_bs__p_channel_config_idx);
+    const char* peerInfo = "unknown";
+
+    *msg_register_server2_bs__p_sc = constants_statuscodes_bs__e_sc_bad_security_mode_insufficient;
+    if (NULL != pSCCfg)
+    {
+        if (NULL != pSCCfg->clientPeerInfo)
+        {
+            peerInfo = pSCCfg->clientPeerInfo;
+        }
+        // OPC UA Part 4 v1.05.07 5.5.6: only on secure channels supporting client authentication
+        bool isNone = (NULL == pSCCfg->reqSecuPolicyUri) ||
+                      (0 == strcmp(pSCCfg->reqSecuPolicyUri, SOPC_SecurityPolicy_None_URI)) ||
+                      (OpcUa_MessageSecurityMode_Sign != pSCCfg->msgSecurityMode &&
+                       OpcUa_MessageSecurityMode_SignAndEncrypt != pSCCfg->msgSecurityMode);
+        if (!isNone)
+        {
+            // OPC UA Part 4 v1.05.07 5.5.5.1: serverUri shall match the applicationUri of the channel certificate
+            *msg_register_server2_bs__p_sc = constants_statuscodes_bs__e_sc_bad_server_uri_invalid;
+            if (NULL != pSCCfg->peerAppCert && is_peer_certificate_uri(pSCCfg->peerAppCert, serverUri))
+            {
+                *msg_register_server2_bs__p_sc = constants_statuscodes_bs__e_sc_ok;
+            }
+        }
+    }
+
+    if (constants_statuscodes_bs__e_sc_ok == *msg_register_server2_bs__p_sc)
+    {
+        SOPC_Logger_TraceInfo(
+            SOPC_LOG_MODULE_CLIENTSERVER,
+            "RegisterServer2 caller authorized on channel config=%" PRIu32 " (peer %s): serverUri=%s isOnline=%d",
+            msg_register_server2_bs__p_channel_config_idx, peerInfo, serverUri, (int) regServ->IsOnline);
+    }
+    else
+    {
+        SOPC_Logger_TraceWarning(
+            SOPC_LOG_MODULE_CLIENTSERVER,
+            "RegisterServer2 refused on channel config=%" PRIu32 " (peer %s): serverUri=%s isOnline=%d, %s",
+            msg_register_server2_bs__p_channel_config_idx, peerInfo, serverUri, (int) regServ->IsOnline,
+            constants_statuscodes_bs__e_sc_bad_server_uri_invalid == *msg_register_server2_bs__p_sc
+                ? "serverUri does not match the client certificate applicationUri"
+                : "secure channel without client authentication");
     }
 }

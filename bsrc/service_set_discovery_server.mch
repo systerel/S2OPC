@@ -59,8 +59,13 @@ OPERATIONS
     END
     ;
 
-    ret <-- treat_register_server2_request (req_msg, resp_msg) =
+    /* p_is_local: request issued by the server application through the local services (no caller check).
+       Otherwise p_channel_config_idx is the configuration of the secure channel the request was received on. */
+    ret <-- treat_register_server2_request (req_msg, resp_msg, p_is_local, p_channel_config_idx) =
     PRE
+        p_is_local : BOOL &
+        p_channel_config_idx : t_channel_config_idx_i &
+        (p_is_local = FALSE => p_channel_config_idx : t_channel_config_idx) &
         req_msg : t_msg_i &
         req_msg = c_msg_in &
         c_msg_in : t_msg &

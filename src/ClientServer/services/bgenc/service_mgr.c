@@ -21,7 +21,7 @@
 
  File Name            : service_mgr.c
 
- Date                 : 03/11/2026 22:00:20
+ Date                 : 19/11/2026 14:41:26
 
  C Translator Version : tradc Java V2.0 (2026-09-14)
 
@@ -790,6 +790,8 @@ void service_mgr__alloc_and_encode_session_service_fault_resp(
 
 void service_mgr__treat_discovery_service_req(
    const constants__t_endpoint_config_idx_i service_mgr__endpoint_config_idx,
+   const t_bool service_mgr__p_is_local,
+   const constants__t_channel_config_idx_i service_mgr__p_channel_config_idx,
    const constants__t_msg_type_i service_mgr__req_typ,
    const constants__t_msg_i service_mgr__req_msg,
    const constants__t_msg_i service_mgr__resp_msg,
@@ -827,6 +829,8 @@ void service_mgr__treat_discovery_service_req(
             case constants__e_msg_discovery_register_server2_req:
                service_set_discovery_server__treat_register_server2_request(service_mgr__req_msg,
                   service_mgr__resp_msg,
+                  service_mgr__p_is_local,
+                  service_mgr__p_channel_config_idx,
                   &service_mgr__l_ret);
                break;
             default:
@@ -1301,6 +1305,7 @@ void service_mgr__server_receive_discovery_service_req(
       constants__t_msg_i service_mgr__l_resp_msg;
       constants__t_msg_header_i service_mgr__l_resp_msg_header;
       constants__t_endpoint_config_idx_i service_mgr__l_endpoint_config_idx;
+      constants__t_channel_config_idx_i service_mgr__l_channel_config_idx;
       constants_statuscodes_bs__t_StatusCode_i service_mgr__l_ret;
       constants__t_byte_buffer_i service_mgr__l_buffer_out;
       
@@ -1327,7 +1332,11 @@ void service_mgr__server_receive_discovery_service_req(
             if (service_mgr__l_resp_msg != constants__c_msg_indet) {
                channel_mgr__server_get_endpoint_config(service_mgr__channel,
                   &service_mgr__l_endpoint_config_idx);
+               channel_mgr__get_channel_info(service_mgr__channel,
+                  &service_mgr__l_channel_config_idx);
                service_mgr__treat_discovery_service_req(service_mgr__l_endpoint_config_idx,
+                  false,
+                  service_mgr__l_channel_config_idx,
                   service_mgr__req_typ,
                   service_mgr__l_req_msg,
                   service_mgr__l_resp_msg,
@@ -1467,6 +1476,8 @@ void service_mgr__server_receive_local_service_req(
             break;
          case constants__e_msg_discovery_service_class:
             service_mgr__treat_discovery_service_req(service_mgr__endpoint_config_idx,
+               true,
+               constants__c_channel_config_idx_indet,
                service_mgr__req_typ,
                service_mgr__req_msg,
                service_mgr__l_resp_msg,

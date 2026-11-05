@@ -70,6 +70,11 @@ SOPC_ReturnStatus SOPC_ServerConfigHelper_SetLocaleIds(size_t nbLocales, const c
  * \note Supported locales shall be defined using ::SOPC_ServerConfigHelper_SetLocaleIds prior to this function call.
  * \note If several locales are supported by server, application name shall be defined for each supported locale.
  *       Use ::SOPC_ServerConfigHelper_AddApplicationNameLocale to add all application name necessary.
+ * \note With OpcUa_ApplicationType_DiscoveryServer, RegisterServer2 requests from clients are only accepted on a
+ *       secure channel with a security policy other than None, and only for the ServerUri matching the
+ *       ApplicationUri of the client certificate (OPC UA Part 4 v1.05.07 5.5.5.1 and 5.5.6).
+ *       A secured endpoint and a PKI trusting the registering servers are therefore required.
+ *       Requests sent through local services are not checked.
  */
 SOPC_ReturnStatus SOPC_ServerConfigHelper_SetApplicationDescription(const char* applicationUri,
                                                                     const char* productUri,

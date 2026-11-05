@@ -102,5 +102,20 @@ OPERATIONS
     THEN
         p_sc :: {e_sc_ok, e_sc_bad_out_of_memory}
     END
+    ;
+
+    /* Check the caller of a RegisterServer2 request received on a secure channel
+       (OPC UA Part 4 v1.05.07 5.5.5.1 and 5.5.6):
+       the channel shall authenticate the client (security policy and mode not None)
+       and the ServerUri shall match the ApplicationUri of the client certificate used for the channel. */
+    p_sc <-- check_register_server2_caller (p_registered_server, p_channel_config_idx) =
+    PRE
+        p_registered_server : t_RegisteredServer_i &
+        p_registered_server : t_RegisteredServer &
+        p_channel_config_idx : t_channel_config_idx_i &
+        p_channel_config_idx : t_channel_config_idx
+    THEN
+        p_sc :: {e_sc_ok, e_sc_bad_security_mode_insufficient, e_sc_bad_server_uri_invalid}
+    END
 
 END

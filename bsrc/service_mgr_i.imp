@@ -391,10 +391,15 @@ LOCAL_OPERATIONS
         )
     END;
 
-    StatusCode_service <-- treat_discovery_service_req (endpoint_config_idx, req_typ, req_msg, resp_msg) =
+    /* p_is_local: request issued by the server application through the local services */
+    StatusCode_service <-- treat_discovery_service_req (endpoint_config_idx, p_is_local, p_channel_config_idx,
+                                                        req_typ, req_msg, resp_msg) =
     PRE
         endpoint_config_idx : t_endpoint_config_idx_i &
         endpoint_config_idx : t_endpoint_config_idx &
+        p_is_local : BOOL &
+        p_channel_config_idx : t_channel_config_idx_i &
+        (p_is_local = FALSE => p_channel_config_idx : t_channel_config_idx) &
         req_typ : t_msg_type_i &
         req_typ = a_msg_in_type &
         a_msg_in_type : s_discovery_service_reqs &
@@ -975,7 +980,8 @@ OPERATIONS
     END
     ;
 
-    StatusCode_service <-- treat_discovery_service_req (endpoint_config_idx, req_typ, req_msg, resp_msg) =
+    StatusCode_service <-- treat_discovery_service_req (endpoint_config_idx, p_is_local, p_channel_config_idx,
+                                                        req_typ, req_msg, resp_msg) =
     VAR
         l_ret,
         l_app_desc,
@@ -996,7 +1002,7 @@ OPERATIONS
                         EITHER e_msg_discovery_find_servers_on_network_req THEN
                             l_ret <-- treat_find_servers_on_network_request (req_msg, resp_msg)
                         OR e_msg_discovery_register_server2_req THEN
-                            l_ret <-- treat_register_server2_request (req_msg, resp_msg)
+                            l_ret <-- treat_register_server2_request (req_msg, resp_msg, p_is_local, p_channel_config_idx)
                         ELSE
                             l_ret := e_sc_bad_service_unsupported
                         END
@@ -1337,6 +1343,7 @@ OPERATIONS
         l_resp_msg,
         l_resp_msg_header,
         l_endpoint_config_idx,
+        l_channel_config_idx,
         l_ret,
         l_buffer_out
     IN
@@ -1358,7 +1365,9 @@ OPERATIONS
                 IF l_resp_msg /= c_msg_indet
                 THEN
                     l_endpoint_config_idx <-- server_get_endpoint_config (channel);
-                    l_ret <-- treat_discovery_service_req (l_endpoint_config_idx, req_typ, l_req_msg, l_resp_msg);
+                    l_channel_config_idx <-- get_channel_info (channel);
+                    l_ret <-- treat_discovery_service_req (l_endpoint_config_idx, FALSE, l_channel_config_idx,
+                                                           req_typ, l_req_msg, l_resp_msg);
                     write_msg_resp_header_service_status (l_resp_msg_header, l_ret);
                     IF l_ret /= e_sc_ok
                     THEN
@@ -1454,7 +1463,8 @@ OPERATIONS
                 EITHER e_msg_session_service_class THEN
                     l_ret <-- treat_session_local_service_req (endpoint_config_idx, req_typ, req_msg, l_resp_msg)
                 OR e_msg_discovery_service_class THEN
-                    l_ret <-- treat_discovery_service_req (endpoint_config_idx, req_typ, req_msg, l_resp_msg)
+                    l_ret <-- treat_discovery_service_req (endpoint_config_idx, TRUE, c_channel_config_idx_indet,
+                                                           req_typ, req_msg, l_resp_msg)
                 ELSE
                     l_ret := e_sc_bad_service_unsupported
                 END

@@ -144,8 +144,12 @@ void service_set_discovery_server_data_bs__is_equal_ServerUri(
     const constants__t_ServerUri service_set_discovery_server_data_bs__p_right,
     t_bool* const service_set_discovery_server_data_bs__p_bool)
 {
+    /* OPC UA v1.05.06, Part 3, section 4.2: Programs shall always treat URIs as opaque strings
+       that can only be tested for equality with a case sensitive string comparison.*/
+    const bool ignoreCase = false;
     int32_t comparison = -1;
-    SOPC_ReturnStatus status = SOPC_String_Compare(service_set_discovery_server_data_bs__p_left,
-                                                   service_set_discovery_server_data_bs__p_right, true, &comparison);
+    SOPC_ReturnStatus status =
+        SOPC_String_Compare(service_set_discovery_server_data_bs__p_left, service_set_discovery_server_data_bs__p_right,
+                            ignoreCase, &comparison);
     *service_set_discovery_server_data_bs__p_bool = (SOPC_STATUS_OK == status && 0 == comparison);
 }

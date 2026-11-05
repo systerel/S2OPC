@@ -21,9 +21,9 @@
 
  File Name            : msg_register_server2.h
 
- Date                 : 04/08/2022 14:53:08
+ Date                 : 05/11/2026 16:51:10
 
- C Translator Version : tradc Java V1.2 (06/02/2022)
+ C Translator Version : tradc Java V2.0 (2026-09-14)
 
 ******************************************************************************/
 
@@ -56,6 +56,7 @@ extern void msg_register_server2__INITIALISATION(void);
 /*-------------------------------
    PROMOTES and EXTENDS Clauses
   -------------------------------*/
+#define msg_register_server2__check_register_server2_caller msg_register_server2_bs__check_register_server2_caller
 #define msg_register_server2__set_register_server2_resp_configuration_results msg_register_server2_bs__set_register_server2_resp_configuration_results
 
 /*--------------------

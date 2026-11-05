@@ -286,6 +286,373 @@ static void* getReadRequest_verif_message(void)
     return tlibw_new_ReadRequest_check();
 }
 
+/*
+ * Discovery Server records: RegisterServer2 sent through local services is not subject to the caller checks applied
+ * to secure channels, which allows registering several ServerUris to check FindServersOnNetwork and FindServers.
+ */
+
+static const char* allServerCapabilities[] = {"DA", "HD",  "AC",  "HE",   "GDS", "LDS",
+                                              "DI", "ADI", "FDI", "FDIC", "PLC", "S95"};
+#define NB_ALL_SERVER_CAPABILITIES ((int32_t)(sizeof(allServerCapabilities) / sizeof(char*)))
+static const char* ldsCapability[] = {"LDS"};
+static const char* naCapability[] = {"NA"};
+
+#define DISCOVERY_DEFAULT_URL "opc.tcp://localhost:4841"
+#define DISCOVERY_OTHER_URL "opc.tcp://test:1000"
+
+/* Expected content of a server returned by FindServersOnNetwork (name, url, capabilities)
+ * or FindServers (uri, url) */
+typedef struct
+{
+    const char* name;
+    const char* uri;
+    const char* url;
+    const char** capabilities;
+    int32_t nbCapabilities;
+} expected_server;
+
+static const expected_server server1 = {"TestServer1", "urn:S2OPC:TestServer1", DISCOVERY_DEFAULT_URL,
+                                        allServerCapabilities, NB_ALL_SERVER_CAPABILITIES};
+static const expected_server server1Updated = {"TestServer1", "urn:S2OPC:TestServer1", DISCOVERY_OTHER_URL,
+                                               allServerCapabilities, NB_ALL_SERVER_CAPABILITIES};
+static const expected_server server2 = {"TestServer2", "urn:S2OPC:TestServer2", DISCOVERY_DEFAULT_URL, naCapability, 1};
+static const expected_server server3 = {"TestServer3", "urn:S2OPC:TestServer3", DISCOVERY_DEFAULT_URL, ldsCapability,
+                                        1};
+/* Server itself, always returned last by FindServers when not filtered out */
+static const expected_server serverSelf = {NULL, DEFAULT_APPLICATION_URI, DEFAULT_ENDPOINT_URL, NULL, 0};
+
+/* Returns true if str is the C string expected */
+static bool string_equal(const SOPC_String* str, const char* expected)
+{
+    const char* cStr = SOPC_String_GetRawCString(str);
+    return NULL != cStr && 0 == strcmp(expected, cStr);
+}
+
+/* Allocates and fills an array of strings from C strings, returns NULL on failure */
+static SOPC_String* new_string_array(const char** values, int32_t nbValues)
+{
+    SOPC_String* strings = NULL;
+    if (nbValues > 0)
+    {
+        strings = SOPC_Calloc((size_t) nbValues, sizeof(SOPC_String));
+    }
+    SOPC_ReturnStatus status = (NULL == strings ? SOPC_STATUS_OUT_OF_MEMORY : SOPC_STATUS_OK);
+    for (int32_t i = 0; SOPC_STATUS_OK == status && i < nbValues; i++)
+    {
+        status = SOPC_String_InitializeFromCString(&strings[i], values[i]);
+    }
+    if (SOPC_STATUS_OK != status && NULL != strings)
+    {
+        for (int32_t i = 0; i < nbValues; i++)
+        {
+            SOPC_String_Clear(&strings[i]);
+        }
+        SOPC_Free(strings);
+        strings = NULL;
+    }
+    return strings;
+}
+
+/* Registers urn:S2OPC:<name> through local services.
+ * Returns true if the service result and the mDNS configuration result are Good. */
+static bool local_register_server2(const char* name,
+                                   const char* url,
+                                   const char** capabilities,
+                                   int32_t nbCapabilities,
+                                   bool isOnline)
+{
+    char uri[64] = {0};
+    int res = snprintf(uri, sizeof(uri), "urn:S2OPC:%s", name);
+    OpcUa_RegisterServer2Request* pReq = NULL;
+    SOPC_ReturnStatus status = (res > 0 && (size_t) res < sizeof(uri) ? SOPC_STATUS_OK : SOPC_STATUS_NOK);
+    if (SOPC_STATUS_OK == status)
+    {
+        status = SOPC_EncodeableObject_Create(&OpcUa_RegisterServer2Request_EncodeableType, (void**) &pReq);
+    }
+    OpcUa_MdnsDiscoveryConfiguration* pMdnsConfig = NULL;
+    if (SOPC_STATUS_OK == status)
+    {
+        OpcUa_RegisteredServer* pServ = &pReq->Server;
+        pServ->ServerType = OpcUa_ApplicationType_Server;
+        pServ->IsOnline = isOnline;
+        pServ->NoOfServerNames = 1;
+        pServ->ServerNames = SOPC_Calloc(1, sizeof(SOPC_LocalizedText));
+        pServ->DiscoveryUrls = new_string_array(&url, 1);
+        pReq->DiscoveryConfiguration = SOPC_Calloc(1, sizeof(SOPC_ExtensionObject));
+        if (NULL == pServ->ServerNames || NULL == pServ->DiscoveryUrls || NULL == pReq->DiscoveryConfiguration)
+        {
+            status = SOPC_STATUS_OUT_OF_MEMORY;
+        }
+        else
+        {
+            SOPC_LocalizedText_Initialize(pServ->ServerNames);
+            pServ->NoOfDiscoveryUrls = 1;
+            SOPC_ExtensionObject_Initialize(pReq->DiscoveryConfiguration);
+            pReq->NoOfDiscoveryConfiguration = 1;
+            status = SOPC_String_InitializeFromCString(&pServ->ServerUri, uri);
+        }
+        if (SOPC_STATUS_OK == status)
+        {
+            status = SOPC_String_InitializeFromCString(&pServ->ProductUri, uri);
+        }
+        if (SOPC_STATUS_OK == status)
+        {
+            status = SOPC_String_InitializeFromCString(&pServ->ServerNames->defaultText, name);
+        }
+        if (SOPC_STATUS_OK == status)
+        {
+            status = SOPC_ExtensionObject_CreateObject(
+                pReq->DiscoveryConfiguration, &OpcUa_MdnsDiscoveryConfiguration_EncodeableType, (void**) &pMdnsConfig);
+        }
+        if (SOPC_STATUS_OK == status)
+        {
+            status = SOPC_String_InitializeFromCString(&pMdnsConfig->MdnsServerName, name);
+        }
+        if (SOPC_STATUS_OK == status && nbCapabilities > 0)
+        {
+            pMdnsConfig->ServerCapabilities = new_string_array(capabilities, nbCapabilities);
+            status = (NULL == pMdnsConfig->ServerCapabilities ? SOPC_STATUS_OUT_OF_MEMORY : SOPC_STATUS_OK);
+            pMdnsConfig->NoOfServerCapabilities = (NULL == pMdnsConfig->ServerCapabilities ? 0 : nbCapabilities);
+        }
+    }
+
+    bool ok = false;
+    OpcUa_RegisterServer2Response* pResp = NULL;
+    if (SOPC_STATUS_OK == status)
+    {
+        // Request is deallocated by the toolkit
+        status = SOPC_ServerHelper_LocalServiceSync(pReq, (void**) &pResp);
+        pReq = NULL;
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        ok = SOPC_IsGoodStatus(pResp->ResponseHeader.ServiceResult) && 1 == pResp->NoOfConfigurationResults &&
+             SOPC_IsGoodStatus(pResp->ConfigurationResults[0]);
+    }
+    if (NULL != pReq)
+    {
+        SOPC_EncodeableObject_Delete(pReq->encodeableType, (void**) &pReq);
+    }
+    if (NULL != pResp)
+    {
+        SOPC_EncodeableObject_Delete(pResp->encodeableType, (void**) &pResp);
+    }
+    if (!ok)
+    {
+        printf("<Test_Server_Local_Service: RegisterServer2 %s isOnline=%d: NOK\n", name, (int) isOnline);
+    }
+    return ok;
+}
+
+/* Returns true if the server on network has the expected name, discovery URL and capabilities (in order) */
+static bool is_expected_server_on_network(const OpcUa_ServerOnNetwork* server, const expected_server* expected)
+{
+    bool ok = string_equal(&server->ServerName, expected->name) && string_equal(&server->DiscoveryUrl, expected->url) &&
+              expected->nbCapabilities == server->NoOfServerCapabilities;
+    for (int32_t i = 0; ok && i < expected->nbCapabilities; i++)
+    {
+        ok = string_equal(&server->ServerCapabilities[i], expected->capabilities[i]);
+    }
+    return ok;
+}
+
+/* Sends a FindServersOnNetwork request through local services and checks the returned servers (in order).
+ * When recordIds is not NULL it is filled with the record identifiers of the returned servers. */
+static bool check_find_servers_on_network(const char* label,
+                                          uint32_t startingRecordId,
+                                          uint32_t maxRecordsToReturn,
+                                          const char** capabilityFilter,
+                                          int32_t nbCapabilityFilter,
+                                          const expected_server* const* expectedServers,
+                                          int32_t nbExpectedServers,
+                                          uint32_t* recordIds)
+{
+    bool ok = false;
+    OpcUa_FindServersOnNetworkRequest* pReq = NULL;
+    OpcUa_FindServersOnNetworkResponse* pResp = NULL;
+    SOPC_ReturnStatus status =
+        SOPC_EncodeableObject_Create(&OpcUa_FindServersOnNetworkRequest_EncodeableType, (void**) &pReq);
+    if (SOPC_STATUS_OK == status)
+    {
+        pReq->StartingRecordId = startingRecordId;
+        pReq->MaxRecordsToReturn = maxRecordsToReturn;
+        if (nbCapabilityFilter > 0)
+        {
+            pReq->ServerCapabilityFilter = new_string_array(capabilityFilter, nbCapabilityFilter);
+            status = (NULL == pReq->ServerCapabilityFilter ? SOPC_STATUS_OUT_OF_MEMORY : SOPC_STATUS_OK);
+            pReq->NoOfServerCapabilityFilter = (NULL == pReq->ServerCapabilityFilter ? 0 : nbCapabilityFilter);
+        }
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        // Request is deallocated by the toolkit
+        status = SOPC_ServerHelper_LocalServiceSync(pReq, (void**) &pResp);
+        pReq = NULL;
+    }
+    if (SOPC_STATUS_OK == status && SOPC_IsGoodStatus(pResp->ResponseHeader.ServiceResult))
+    {
+        ok = (nbExpectedServers == pResp->NoOfServers);
+        for (int32_t i = 0; ok && i < nbExpectedServers; i++)
+        {
+            ok = is_expected_server_on_network(&pResp->Servers[i], expectedServers[i]);
+            if (NULL != recordIds)
+            {
+                recordIds[i] = pResp->Servers[i].RecordId;
+            }
+        }
+    }
+    if (NULL != pReq)
+    {
+        SOPC_EncodeableObject_Delete(pReq->encodeableType, (void**) &pReq);
+    }
+    if (NULL != pResp)
+    {
+        SOPC_EncodeableObject_Delete(pResp->encodeableType, (void**) &pResp);
+    }
+    if (!ok)
+    {
+        printf("<Test_Server_Local_Service: FindServersOnNetwork %s: NOK\n", label);
+    }
+    return ok;
+}
+
+/* Sends a FindServers request through local services and checks the returned servers (in order):
+ * ApplicationUri and single discovery URL. */
+static bool check_find_servers(const char* label,
+                               const char** serverUris,
+                               int32_t nbServerUris,
+                               const expected_server* const* expectedServers,
+                               int32_t nbExpectedServers)
+{
+    bool ok = false;
+    OpcUa_FindServersRequest* pReq = NULL;
+    OpcUa_FindServersResponse* pResp = NULL;
+    SOPC_ReturnStatus status = SOPC_EncodeableObject_Create(&OpcUa_FindServersRequest_EncodeableType, (void**) &pReq);
+    if (SOPC_STATUS_OK == status)
+    {
+        status = SOPC_String_InitializeFromCString(&pReq->EndpointUrl, DISCOVERY_DEFAULT_URL);
+    }
+    if (SOPC_STATUS_OK == status && nbServerUris > 0)
+    {
+        pReq->ServerUris = new_string_array(serverUris, nbServerUris);
+        status = (NULL == pReq->ServerUris ? SOPC_STATUS_OUT_OF_MEMORY : SOPC_STATUS_OK);
+        pReq->NoOfServerUris = (NULL == pReq->ServerUris ? 0 : nbServerUris);
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        // Request is deallocated by the toolkit
+        status = SOPC_ServerHelper_LocalServiceSync(pReq, (void**) &pResp);
+        pReq = NULL;
+    }
+    if (SOPC_STATUS_OK == status && SOPC_IsGoodStatus(pResp->ResponseHeader.ServiceResult))
+    {
+        ok = (nbExpectedServers == pResp->NoOfServers);
+        for (int32_t i = 0; ok && i < nbExpectedServers; i++)
+        {
+            const OpcUa_ApplicationDescription* server = &pResp->Servers[i];
+            ok = string_equal(&server->ApplicationUri, expectedServers[i]->uri) && 1 == server->NoOfDiscoveryUrls &&
+                 string_equal(&server->DiscoveryUrls[0], expectedServers[i]->url);
+        }
+    }
+    if (NULL != pReq)
+    {
+        SOPC_EncodeableObject_Delete(pReq->encodeableType, (void**) &pReq);
+    }
+    if (NULL != pResp)
+    {
+        SOPC_EncodeableObject_Delete(pResp->encodeableType, (void**) &pResp);
+    }
+    if (!ok)
+    {
+        printf("<Test_Server_Local_Service: FindServers %s: NOK\n", label);
+    }
+    return ok;
+}
+
+/* Checks FindServersOnNetwork and FindServers with several records registered through local services */
+static SOPC_ReturnStatus test_local_discovery_records(void)
+{
+    const expected_server* srv1[] = {&server1};
+    const expected_server* srv1Self[] = {&server1, &serverSelf};
+    const expected_server* srvSelf[] = {&serverSelf};
+    const expected_server* srv1u[] = {&server1Updated};
+    const expected_server* srv1uSelf[] = {&server1Updated, &serverSelf};
+    const expected_server* srv1u2[] = {&server1Updated, &server2};
+    const expected_server* srv1u2Self[] = {&server1Updated, &server2, &serverSelf};
+    const expected_server* srv1u3[] = {&server1Updated, &server3};
+    const expected_server* srv1u23[] = {&server1Updated, &server2, &server3};
+    const expected_server* srv1u23Self[] = {&server1Updated, &server2, &server3, &serverSelf};
+    const expected_server* srv23[] = {&server2, &server3};
+    const expected_server* srv3[] = {&server3};
+    const char* uris1[] = {"urn:S2OPC:TestServer1"};
+    const char* uris3[] = {"urn:S2OPC:TestServer3"};
+    const char* uris12[] = {"urn:S2OPC:TestServer1", "urn:S2OPC:TestServer2"};
+    const char* uris123[] = {"urn:S2OPC:TestServer1", "urn:S2OPC:TestServer2", "urn:S2OPC:TestServer3"};
+    uint32_t recordIds[3] = {0};
+
+    // Remove the self registration done previously (urn:S2OPC:localhost)
+    bool ok = local_register_server2("localhost", DISCOVERY_DEFAULT_URL, NULL, 0, false);
+    ok = ok && check_find_servers_on_network("no record", 0, 0, NULL, 0, NULL, 0, NULL);
+    ok = ok && check_find_servers("no record", NULL, 0, srvSelf, 1);
+
+    // Register, unregister and update of 1 server
+    ok = ok && local_register_server2("TestServer1", DISCOVERY_DEFAULT_URL, allServerCapabilities,
+                                      NB_ALL_SERVER_CAPABILITIES, true);
+    ok = ok && check_find_servers_on_network("1 record", 0, 0, NULL, 0, srv1, 1, NULL);
+    ok = ok && check_find_servers("1 record", NULL, 0, srv1Self, 2);
+    ok = ok && local_register_server2("TestServer1", DISCOVERY_DEFAULT_URL, allServerCapabilities,
+                                      NB_ALL_SERVER_CAPABILITIES, false);
+    ok = ok && check_find_servers_on_network("record removed", 0, 0, NULL, 0, NULL, 0, NULL);
+    ok = ok && check_find_servers("record removed", NULL, 0, srvSelf, 1);
+    ok = ok && local_register_server2("TestServer1", DISCOVERY_DEFAULT_URL, allServerCapabilities,
+                                      NB_ALL_SERVER_CAPABILITIES, true);
+    ok = ok && local_register_server2("TestServer1", DISCOVERY_OTHER_URL, allServerCapabilities,
+                                      NB_ALL_SERVER_CAPABILITIES, true);
+    ok = ok && check_find_servers_on_network("record updated", 0, 0, NULL, 0, srv1u, 1, NULL);
+    ok = ok && check_find_servers("record updated", NULL, 0, srv1uSelf, 2);
+
+    // 3 servers with all, unknown ("NA") and "LDS" only capabilities
+    ok = ok && local_register_server2("TestServer2", DISCOVERY_DEFAULT_URL, naCapability, 1, true);
+    ok = ok && check_find_servers_on_network("2 records", 0, 0, NULL, 0, srv1u2, 2, NULL);
+    ok = ok && check_find_servers("2 records", NULL, 0, srv1u2Self, 3);
+    ok = ok && local_register_server2("TestServer3", DISCOVERY_DEFAULT_URL, ldsCapability, 1, true);
+    ok = ok && check_find_servers_on_network("3 records", 0, 0, NULL, 0, srv1u23, 3, recordIds);
+    ok = ok && recordIds[0] < recordIds[1] && recordIds[1] < recordIds[2];
+
+    // Capability filter
+    ok = ok && check_find_servers_on_network("all capabilities filter", 0, 0, allServerCapabilities,
+                                             NB_ALL_SERVER_CAPABILITIES, srv1u, 1, NULL);
+    ok = ok && check_find_servers_on_network("LDS capability filter", 0, 0, ldsCapability, 1, srv1u3, 2, NULL);
+
+    // Starting record identifier and maximum number of records
+    ok = ok && check_find_servers_on_network("start record 1", recordIds[0], 0, NULL, 0, srv1u23, 3, NULL);
+    ok = ok && check_find_servers_on_network("start record 2", recordIds[1], 0, NULL, 0, srv23, 2, NULL);
+    ok = ok && check_find_servers_on_network("start record 3", recordIds[2], 0, NULL, 0, srv3, 1, NULL);
+    ok = ok && check_find_servers_on_network("start record 3 + 1", recordIds[2] + 1, 0, NULL, 0, NULL, 0, NULL);
+    ok = ok && check_find_servers_on_network("start record 3 max 1", recordIds[2], 1, NULL, 0, srv3, 1, NULL);
+    ok = ok && check_find_servers_on_network("start record 2 max 1", recordIds[1], 1, NULL, 0, srv23, 1, NULL);
+    ok = ok && check_find_servers_on_network("start record 2 max 2", recordIds[1], 2, NULL, 0, srv23, 2, NULL);
+    ok = ok && check_find_servers_on_network("max 1", 0, 1, NULL, 0, srv1u, 1, NULL);
+    ok = ok && check_find_servers_on_network("max 2", 0, 2, NULL, 0, srv1u2, 2, NULL);
+    ok = ok && check_find_servers_on_network("max 3", 0, 3, NULL, 0, srv1u23, 3, NULL);
+
+    // FindServers: registered servers then self, filtered by ServerUri
+    ok = ok && check_find_servers("no filter", NULL, 0, srv1u23Self, 4);
+    ok = ok && check_find_servers("filter server 1", uris1, 1, srv1u, 1);
+    ok = ok && check_find_servers("filter server 3", uris3, 1, srv3, 1);
+    ok = ok && check_find_servers("filter servers 1 and 2", uris12, 2, srv1u2, 2);
+    ok = ok && check_find_servers("filter servers 1, 2 and 3", uris123, 3, srv1u23, 3);
+
+    // Unregister all servers
+    ok = ok && local_register_server2("TestServer1", DISCOVERY_DEFAULT_URL, NULL, 0, false);
+    ok = ok && local_register_server2("TestServer2", DISCOVERY_DEFAULT_URL, NULL, 0, false);
+    ok = ok && local_register_server2("TestServer3", DISCOVERY_DEFAULT_URL, NULL, 0, false);
+    ok = ok && check_find_servers_on_network("all records removed", 0, 0, NULL, 0, NULL, 0, NULL);
+    ok = ok && check_find_servers("all records removed", NULL, 0, srvSelf, 1);
+
+    return ok ? SOPC_STATUS_OK : SOPC_STATUS_NOK;
+}
+
 static SOPC_ReturnStatus addNodesForCustomDataTypeTests(SOPC_AddressSpace* address_space,
                                                         SOPC_AddressSpace_Node* varNodeCustomDT,
                                                         SOPC_AddressSpace_Node* customDefaultBinaryNode,
@@ -1358,6 +1725,13 @@ int main(int argc, char* argv[])
         {
             printf("<Test_Server_Local_Service: RegisterServer2 local  service synchronous call: NOK\n");
         }
+    }
+
+    if (SOPC_STATUS_OK == status)
+    {
+        status = test_local_discovery_records();
+        printf("<Test_Server_Local_Service: discovery records through local services: %s\n",
+               SOPC_STATUS_OK == status ? "OK" : "NOK");
     }
 
     /*

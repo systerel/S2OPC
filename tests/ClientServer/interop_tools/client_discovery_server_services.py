@@ -24,12 +24,46 @@ import copy
 
 allServerCapabilities = ["DA",  "HD",  "AC",   "HE",  "GDS", "LDS", "DI", "ADI", "FDI", "FDIC", "PLC", "S95"]
 
+# The Discovery Server only accepts RegisterServer2 on a secured channel and for the ServerUri matching the client
+# certificate ApplicationUri (OPC UA Part 4 v1.05.07 5.5.5.1 and 5.5.6).
+# ownServerUri is the ApplicationUri of client_2k_cert used on secured channels.
+# Scenarios with several registered servers are covered through local services in toolkit_test_server_local_service.
+ownServerUri = "urn:S2OPC:localhost"
+foreignServerUri = "urn:S2OPC:RegisteredServer"
+defaultAddress = "opc.tcp://localhost:4841"
+registeredAddress = "opc.tcp://test:1000"
+
+def is_secured(client):
+    """Returns True if the client secure channel authenticates the client (security mode not None)."""
+    return client.security_policy.Mode != ua.MessageSecurityMode.None_
+
+def nominal_error(client):
+    """Returns the error expected for a nominal registration on the current channel, None if it shall succeed."""
+    return None if is_secured(client) else ua.uaerrors.BadSecurityModeInsufficient
+
+def check_register(client, logger, label, params, expectedError):
+    """Sends a RegisterServer2 request and logs whether it fails with expectedError (or succeeds if None).
+    Returns the configuration results when the request succeeded, None otherwise."""
+    expectedName = 'Good' if expectedError is None else expectedError.__name__
+    try:
+        configResults = client.uaclient.register_server2(params)
+    except Exception as e:
+        logger.add_test('{}. Expecting {} == {}'.format(label, expectedName, type(e).__name__),
+                        expectedError is not None and isinstance(e, expectedError))
+        return None
+    if expectedError is None:
+        logger.add_test('{}. Expecting Good == 0x{:02X}'.format(label, configResults[0].value),
+                        ua.uatypes.StatusCode("Good") == configResults[0])
+    else:
+        logger.add_test('{}. Expecting {} != Good'.format(label, expectedName), False)
+    return configResults
+
 def register_server2_test(client, logger):
     # RegisterServer2 test
 
     # Nominal behavior: IsOnline = True
     params = ua.RegisterServer2Parameters()
-    params.Server.ServerUri = "urn:S2OPC:RegisteredServer"
+    params.Server.ServerUri = ownServerUri
     params.Server.ProductUri = "urn:S2OPC:RegisteredServer"
     serverName = ua.uatypes.LocalizedText()
     serverName.Locale = "en"
@@ -43,30 +77,24 @@ def register_server2_test(client, logger):
     mdnsConfig.ServerCapabilities = allServerCapabilities
     params.DiscoveryConfiguration.append(mdnsConfig)
 
-    try:
-        configResults = client.uaclient.register_server2(params)
-    except:
-        logger.add_test('RegisterServer2 test - nominal register IsOnline=True. Expecting Good == {}'
-                        .format(sys.exc_info()[0]),
-                        False)
-    else:
-        logger.add_test('RegisterServer2 test - nominal register IsOnline=True. Expecting Good == 0x{:02X}'
-                    .format(configResults[0].value),
-                    ua.uatypes.StatusCode("Good") == configResults[0])
+    check_register(client, logger, 'RegisterServer2 test - nominal register IsOnline=True', params,
+                   nominal_error(client))
 
     # Nominal behavior: IsOnline = False
     copyParams = copy.deepcopy(params)
     copyParams.Server.IsOnline = False
-    try:
-        configResults = client.uaclient.register_server2(copyParams)
-    except:
-        logger.add_test('RegisterServer2 test - nominal register IsOnline=False. Expecting Good == {}'
-                        .format(sys.exc_info()[0]),
-                        False)
-    else:
-        logger.add_test('RegisterServer2 test - nominal register IsOnline=False. Expecting Good == 0x{:02X}'
-                    .format(configResults[0].value),
-                    ua.uatypes.StatusCode("Good") == configResults[0])
+    check_register(client, logger, 'RegisterServer2 test - nominal register IsOnline=False', copyParams,
+                   nominal_error(client))
+
+    # ServerUri not matching the client certificate (secured channel) or channel without client authentication
+    for isOnline in [True, False]:
+        degParams = copy.deepcopy(params)
+        degParams.Server.ServerUri = foreignServerUri
+        degParams.Server.IsOnline = isOnline
+        check_register(client, logger,
+                       'RegisterServer2 test - foreign ServerUri register IsOnline={}'.format(isOnline), degParams,
+                       ua.uaerrors.BadServerUriInvalid if is_secured(client)
+                       else ua.uaerrors.BadSecurityModeInsufficient)
 
     # Empty server Uri
     degParams = copy.deepcopy(params)
@@ -212,16 +240,10 @@ def register_server2_test(client, logger):
     degParams = copy.deepcopy(params)
     degParams.DiscoveryConfiguration.append(ua.UserIdentityToken())
     degParams.DiscoveryConfiguration.append(ua.UserIdentityToken())
-    try:
-        configResults = client.uaclient.register_server2(degParams)
-
-    except:
-        logger.add_test('RegisterServer2 test - several discovery with only 1 mDNS configuration register. Expected Good != {}'
-                        .format(sys.exc_info()[0]),
-                        False)
-    else:
-        logger.add_test('RegisterServer2 test - several discovery with only 1 mDNS configuration register. Expected configurationResult[0] == Good: found 0x{:02X}'.format(configResults[0].value),
-                        ua.uatypes.StatusCode("Good") == configResults[0])
+    configResults = check_register(client, logger,
+                                   'RegisterServer2 test - several discovery with only 1 mDNS configuration register',
+                                   degParams, nominal_error(client))
+    if configResults is not None:
         logger.add_test('RegisterServer2 test - several discovery with only 1 mDNS configuration register. Expected configurationResult[1] == BadNotSupported: found 0x{:02X}'.format(configResults[1].value),
                         ua.uatypes.StatusCode("BadNotSupported") == configResults[1])
         logger.add_test('RegisterServer2 test - several discovery with only 1 mDNS configuration register. Expected configurationResult[2] == BadNotSupported: found 0x{:02X}'.format(configResults[2].value),
@@ -246,22 +268,14 @@ def register_server2_test(client, logger):
     # Restore empty record: IsOnline = False
     copyParams = copy.deepcopy(params)
     copyParams.Server.IsOnline = False
-    try:
-        configResults = client.uaclient.register_server2(copyParams)
-    except:
-        logger.add_test('RegisterServer2 test - nominal register IsOnline=False. Expecting Good == {}'
-                        .format(sys.exc_info()[0]),
-                        False)
-    else:
-        logger.add_test('RegisterServer2 test - nominal register IsOnline=False. Expecting Good == 0x{:02X}'
-                    .format(configResults[0].value),
-                    ua.uatypes.StatusCode("Good") == configResults[0])
+    check_register(client, logger, 'RegisterServer2 test - nominal register IsOnline=False', copyParams,
+                   nominal_error(client))
 
-def local_register_server2(client, logger, name, address, capabilities, isOnline):
-    # Nominal behavior: IsOnline = True
+def local_register_server2(client, logger, name, address, capabilities, isOnline, expectedError=None):
+    """Registers ownServerUri with the given server name, discovery URL and mDNS capabilities."""
     params = ua.RegisterServer2Parameters()
     params.Server.IsOnline = isOnline
-    params.Server.ServerUri = "urn:S2OPC:{}".format(name)
+    params.Server.ServerUri = ownServerUri
     params.Server.ProductUri = "urn:S2OPC:{}".format(name)
     serverName = ua.uatypes.LocalizedText()
     serverName.Locale = "en"
@@ -271,206 +285,67 @@ def local_register_server2(client, logger, name, address, capabilities, isOnline
 
     mdnsConfig = ua.MdnsDiscoveryConfiguration()
     mdnsConfig.MdnsServerName = name
-    # all authorized identifier capabilities
     mdnsConfig.ServerCapabilities = capabilities
     params.DiscoveryConfiguration.append(mdnsConfig)
 
-    try:
-        configResults = client.uaclient.register_server2(params)
-    except:
-        logger.add_test('FindServersOnNetwork test - nominal register ServerName={} IsOnline={}. Expecting Good == {}'
-                        .format(name, isOnline, sys.exc_info()[0]),
-                        False)
-    else:
-        logger.add_test('FindServersOnNetwork test - nominal register ServerName={} IsOnline={}. Expecting Good == 0x{:02X}'
-                        .format(name, isOnline, configResults[0].value),
-                        ua.uatypes.StatusCode("Good") == configResults[0])
-
+    check_register(client, logger,
+                   'FindServers(OnNetwork) test - register ServerName={} IsOnline={}'.format(name, isOnline),
+                   params, expectedError)
 
 def find_servers_on_network_test(client, logger):
-    defaultAddress = "opc.tcp://localhost:4841"
     # No filters in FindServersOnNetworkRequest by default
     params = ua.FindServersOnNetworkParameters()
 
-    # Register 1 server and retrieve it
-    local_register_server2(client, logger, "TestServer1", defaultAddress, allServerCapabilities, True)
+    # Register 1 server and retrieve it (refused on a channel without client authentication)
+    local_register_server2(client, logger, "TestServer1", defaultAddress, allServerCapabilities, True,
+                           nominal_error(client))
     results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - expect 1 registered server "{}"'
-                    .format("TestServer1"),
-                    (1 == len(results.Servers) and
-                     "TestServer1" == results.Servers[0].ServerName and
-                     defaultAddress == results.Servers[0].DiscoveryUrl and
-                     allServerCapabilities == results.Servers[0].ServerCapabilities)
-                    )
+    if is_secured(client):
+        logger.add_test('FindServersOnNetwork test - expect 1 registered server "{}"'
+                        .format("TestServer1"),
+                        (1 == len(results.Servers) and
+                         "TestServer1" == results.Servers[0].ServerName and
+                         defaultAddress == results.Servers[0].DiscoveryUrl and
+                         allServerCapabilities == results.Servers[0].ServerCapabilities)
+                        )
 
-    # UnRegister 1 server and check not present anymore
-    local_register_server2(client, logger, "TestServer1", defaultAddress, allServerCapabilities, False)
+        # Register 2 times same server: expect only last record to be returned
+        local_register_server2(client, logger, "TestServer1", registeredAddress, ["LDS"], True)
+        results = client.uaclient.find_servers_on_network(params)
+        logger.add_test('FindServersOnNetwork test - expect only 1 registered server "{}" with last record content'
+                        .format("TestServer1"),
+                        (1 == len(results.Servers) and
+                         "TestServer1" == results.Servers[0].ServerName and
+                         registeredAddress == results.Servers[0].DiscoveryUrl and
+                         ["LDS"] == results.Servers[0].ServerCapabilities)
+                        )
+
+        # Refused registration of a foreign ServerUri does not change the record
+        degParams = ua.RegisterServer2Parameters()
+        degParams.Server.ServerUri = foreignServerUri
+        degParams.Server.ProductUri = foreignServerUri
+        serverName = ua.uatypes.LocalizedText()
+        serverName.Text = "Foreign"
+        degParams.Server.ServerNames.append(serverName)
+        degParams.Server.DiscoveryUrls.append(defaultAddress)
+        mdnsConfig = ua.MdnsDiscoveryConfiguration()
+        mdnsConfig.MdnsServerName = "Foreign"
+        degParams.DiscoveryConfiguration.append(mdnsConfig)
+        check_register(client, logger, 'FindServersOnNetwork test - foreign ServerUri register', degParams,
+                       ua.uaerrors.BadServerUriInvalid)
+        results = client.uaclient.find_servers_on_network(params)
+        logger.add_test('FindServersOnNetwork test - expect record unchanged after refused registration',
+                        (1 == len(results.Servers) and
+                         "TestServer1" == results.Servers[0].ServerName and
+                         registeredAddress == results.Servers[0].DiscoveryUrl)
+                        )
+
+    # UnRegister the server and check not present anymore
+    local_register_server2(client, logger, "TestServer1", defaultAddress, allServerCapabilities, False,
+                           nominal_error(client))
     results = client.uaclient.find_servers_on_network(params)
     logger.add_test('FindServersOnNetwork test - expect 0 registered server',
                     0 == len(results.Servers))
-
-    # Register 2 times same server name: expect only last record to be returned
-    local_register_server2(client, logger, "TestServer1", defaultAddress, allServerCapabilities, True)
-    local_register_server2(client, logger, "TestServer1", "opc.tcp://test:1000", allServerCapabilities, True)
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - expect only 1 registered server "{}" with last record content'
-                    .format("TestServer1"),
-                    (1 == len(results.Servers) and
-                     "TestServer1" == results.Servers[0].ServerName and
-                     "opc.tcp://test:1000" == results.Servers[0].DiscoveryUrl and
-                     allServerCapabilities == results.Servers[0].ServerCapabilities)
-                    )
-
-    # Register a second server with unknown capabilities
-    local_register_server2(client, logger, "TestServer2", defaultAddress, ["NA"], True)
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - expect 2 registered server 1 with all and 1 without capabilities',
-                    (2 == len(results.Servers) and
-                     "TestServer1" == results.Servers[0].ServerName and
-                     allServerCapabilities == results.Servers[0].ServerCapabilities and
-                     "TestServer2" == results.Servers[1].ServerName and
-                     ["NA"] == results.Servers[1].ServerCapabilities)
-                    )
-
-    # Register a third server with only 'LDS' capability
-    local_register_server2(client, logger, "TestServer3", defaultAddress, ["LDS"], True)
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - expect 3 registered server 1 with all, 1 without capabilities and 1 with "LDS" only',
-                    (3 == len(results.Servers) and
-                     "TestServer1" == results.Servers[0].ServerName and
-                     allServerCapabilities == results.Servers[0].ServerCapabilities and
-                     "TestServer2" == results.Servers[1].ServerName and
-                     ["NA"] == results.Servers[1].ServerCapabilities and
-                     "TestServer3" == results.Servers[2].ServerName and
-                     ["LDS"] == results.Servers[2].ServerCapabilities)
-                    )
-
-    # Filter using the capabilities: request all
-    params.ServerCapabilityFilter = allServerCapabilities
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - filter with all capabilities: expect only 1 registered server',
-                    (1 == len(results.Servers) and
-                     "TestServer1" == results.Servers[0].ServerName and
-                     allServerCapabilities == results.Servers[0].ServerCapabilities)
-                    )
-
-    # Filter using the capabilities: request 'LDS' capability only
-    params.ServerCapabilityFilter = ["LDS"]
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - filter with "LDS" capability: expect 2 registered server',
-                    (2 == len(results.Servers) and
-                     "TestServer1" == results.Servers[0].ServerName and
-                     allServerCapabilities == results.Servers[0].ServerCapabilities and
-                     "TestServer3" == results.Servers[1].ServerName and
-                     ["LDS"] == results.Servers[1].ServerCapabilities)
-                    )
-
-    # Retrieve the recordIds of the servers
-    params.ServerCapabilityFilter = []
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - retrieve recordId of 3 servers in numerical order',
-                    (3 == len(results.Servers) and
-                     results.Servers[0].RecordId < results.Servers[1].RecordId and
-                     results.Servers[1].RecordId < results.Servers[2].RecordId)
-                    )
-    recordIdServer1 = results.Servers[0].RecordId
-    recordIdServer2 = results.Servers[1].RecordId
-    recordIdServer3 = results.Servers[2].RecordId
-
-    # Request from recordId of 1st server
-    params.StartingRecordId = recordIdServer1
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - start with recordId of 1st server: expect 3 servers',
-                    (3 == len(results.Servers) and
-                     "TestServer1" == results.Servers[0].ServerName and
-                     "TestServer2" == results.Servers[1].ServerName and
-                     "TestServer3" == results.Servers[2].ServerName)
-                    )
-
-    # Request from recordId of 2nd server
-    params.StartingRecordId = recordIdServer2
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - start with recordId of 2nd server: expect 2 servers',
-                    (2 == len(results.Servers) and
-                     "TestServer2" == results.Servers[0].ServerName and
-                     "TestServer3" == results.Servers[1].ServerName)
-                    )
-
-    # Request from recordId of 3rd server
-    params.StartingRecordId = recordIdServer3
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - start with recordId of 3rd server: expect 1 server',
-                    (1 == len(results.Servers) and
-                     "TestServer3" == results.Servers[0].ServerName)
-                    )
-
-    # Request from recordId of 3rd server + 1
-    params.StartingRecordId = recordIdServer3 + 1
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - start with recordId of 3rd server + 1: expect 0 servers',
-                    0 == len(results.Servers)
-                    )
-
-    # Limit the number of results to 1 starting with 3rd recordId
-    params.StartingRecordId = recordIdServer3
-    params.MaxRecordsToReturn = 1
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - limit to 1 record starting with server3 recordId: expect server 3 only',
-                    (1 == len(results.Servers) and
-                     "TestServer3" == results.Servers[0].ServerName)
-                    )
-
-    # Limit the number of results to 1 starting with 2nd recordId
-    params.StartingRecordId = recordIdServer2
-    params.MaxRecordsToReturn = 1
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - limit to 1 record starting with server2 recordId: expect server 2 only',
-                    (1 == len(results.Servers) and
-                     "TestServer2" == results.Servers[0].ServerName)
-                    )
-
-    # Limit the number of results to 2 starting with 2nd recordId
-    params.StartingRecordId = recordIdServer2
-    params.MaxRecordsToReturn = 2
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - limit to 2 record starting with server2 recordId: expect server 2 and server 3 only',
-                    (2 == len(results.Servers) and
-                     "TestServer2" == results.Servers[0].ServerName and
-                     "TestServer3" == results.Servers[1].ServerName)
-                    )
-
-    # Limit the number of results to 1 with recordId 0
-    params.StartingRecordId = 0
-    params.MaxRecordsToReturn = 1
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - limit to 1 record: expect server 1 only',
-                    (1 == len(results.Servers) and
-                     "TestServer1" == results.Servers[0].ServerName)
-                    )
-
-    # Limit the number of results to 2
-    params.MaxRecordsToReturn = 2
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - limit to 2 records: expect server 1 and server 2 only',
-                    (2 == len(results.Servers) and
-                     "TestServer1" == results.Servers[0].ServerName and
-                     "TestServer2" == results.Servers[1].ServerName)
-                    )
-
-    # Limit the number of results to 3
-    params.MaxRecordsToReturn = 3
-    results = client.uaclient.find_servers_on_network(params)
-    logger.add_test('FindServersOnNetwork test - limit to 3 records: expect 3 servers',
-                    (3 == len(results.Servers) and
-                     "TestServer1" == results.Servers[0].ServerName and
-                     "TestServer2" == results.Servers[1].ServerName and
-                     "TestServer3" == results.Servers[2].ServerName)
-                    )
-
-    # UnRegister all servers
-    local_register_server2(client, logger, "TestServer1", defaultAddress, [], False)
-    local_register_server2(client, logger, "TestServer2", defaultAddress, [], False)
-    local_register_server2(client, logger, "TestServer3", defaultAddress, [], False)
 
 def check_self_in_find_servers_response(defaultAddress, server):
     return ("urn:S2OPC:localhost" == server.ApplicationUri and
@@ -480,7 +355,6 @@ def check_self_in_find_servers_response(defaultAddress, server):
 def find_servers_test(client, logger):
     # Note: LocaleIds are not tested here because it is already done in UACTT
 
-    defaultAddress = "opc.tcp://localhost:4841"
     # No filters in FindServers by default
     params = ua.FindServersParameters()
 
@@ -492,96 +366,31 @@ def find_servers_test(client, logger):
                      check_self_in_find_servers_response(defaultAddress, Servers[0]))
                     )
 
-    # Register 1 server and retrieve it
-    local_register_server2(client, logger, "TestServer1", defaultAddress, allServerCapabilities, True)
-    Servers = client.uaclient.find_servers(params)
-    logger.add_test('FindServers test - expect 1 registered server "{}" + self'
-                    .format("urn:S2OPC:TestServer1"),
-                    (2 == len(Servers) and
-                     "urn:S2OPC:TestServer1" == Servers[0].ApplicationUri and
-                     defaultAddress == Servers[0].DiscoveryUrls[0] and
-                     check_self_in_find_servers_response(defaultAddress, Servers[1]))
-                    )
+    if is_secured(client):
+        # Register 1 server (same ServerUri as self, different URL) and retrieve it
+        local_register_server2(client, logger, "TestServer1", registeredAddress, allServerCapabilities, True)
+        Servers = client.uaclient.find_servers(params)
+        logger.add_test('FindServers test - expect 1 registered server "{}" + self'
+                        .format(ownServerUri),
+                        (2 == len(Servers) and
+                         ownServerUri == Servers[0].ApplicationUri and
+                         registeredAddress == Servers[0].DiscoveryUrls[0] and
+                         check_self_in_find_servers_response(defaultAddress, Servers[1]))
+                        )
 
-    # UnRegister 1 server and check not present anymore
-    local_register_server2(client, logger, "TestServer1", defaultAddress, allServerCapabilities, False)
-    Servers = client.uaclient.find_servers(params)
-    logger.add_test('FindServers test - expect 0 registered server + self',
-                    1 == len(Servers) and
-                    check_self_in_find_servers_response(defaultAddress, Servers[0]))
+        # Filter using a serverUri not registered: expect no server
+        params.ServerUris = [foreignServerUri]
+        Servers = client.uaclient.find_servers(params)
+        logger.add_test('FindServers test - filter with foreign serverUri: expect 0 server',
+                        0 == len(Servers))
+        params.ServerUris = []
 
-    # Register 2 times same server name: expect only last record to be returned
-    local_register_server2(client, logger, "TestServer1", defaultAddress, allServerCapabilities, True)
-    local_register_server2(client, logger, "TestServer1", "opc.tcp://test:1000", allServerCapabilities, True)
-    Servers = client.uaclient.find_servers(params)
-    logger.add_test('FindServers test - expect only 1 registered server "{}" with last record content + self'
-                    .format("urn:S2OPC:TestServer1"),
-                    (2 == len(Servers) and
-                     "urn:S2OPC:TestServer1" == Servers[0].ApplicationUri and
-                     "opc.tcp://test:1000" == Servers[0].DiscoveryUrls[0] and
-                     check_self_in_find_servers_response(defaultAddress, Servers[1]))
-                    )
-
-    # Register a second server with unknown capabilities
-    local_register_server2(client, logger, "TestServer2", defaultAddress, ["NA"], True)
-    Servers = client.uaclient.find_servers(params)
-    logger.add_test('FindServers test - expect 2 registered server 1 with all and 1 without capabilities',
-                    (3 == len(Servers) and
-                     "urn:S2OPC:TestServer1" == Servers[0].ApplicationUri and
-                     "urn:S2OPC:TestServer2" == Servers[1].ApplicationUri and
-                     check_self_in_find_servers_response(defaultAddress, Servers[2]))
-                    )
-
-    # Register a third server with only 'LDS' capability
-    local_register_server2(client, logger, "TestServer3", defaultAddress, ["LDS"], True)
-    Servers = client.uaclient.find_servers(params)
-    logger.add_test('FindServers test - expect 3 registered server 1 with all, 1 without capabilities and 1 with "LDS" only',
-                    (4 == len(Servers) and
-                     "urn:S2OPC:TestServer1" == Servers[0].ApplicationUri and
-                     "urn:S2OPC:TestServer2" == Servers[1].ApplicationUri and
-                     "urn:S2OPC:TestServer3" == Servers[2].ApplicationUri and
-                     check_self_in_find_servers_response(defaultAddress, Servers[3]))
-                    )
-
-    # Filter using the serverUri: request server 1
-    params.ServerUris = ["urn:S2OPC:TestServer1"]
-    Servers = client.uaclient.find_servers(params)
-    logger.add_test('FindServers test - filter with serverUri of server 1: expect only 1 registered server',
-                    (1 == len(Servers) and
-                     "urn:S2OPC:TestServer1" == Servers[0].ApplicationUri)
-                    )
-
-    # Filter using the serverUri: request server 3
-    params.ServerUris = ["urn:S2OPC:TestServer3"]
-    Servers = client.uaclient.find_servers(params)
-    logger.add_test('FindServers test - filter with serverUri of server 3: expect only 3 registered server',
-                    (1 == len(Servers) and
-                     "urn:S2OPC:TestServer3" == Servers[0].ApplicationUri)
-                    )
-
-    # Filter using the serverUri: request server 1 & 2
-    params.ServerUris = ["urn:S2OPC:TestServer1", "urn:S2OPC:TestServer2"]
-    Servers = client.uaclient.find_servers(params)
-    logger.add_test('FindServers test - filter with serverUri of server 1 & 2: expect 2 registered server',
-                    (2 == len(Servers) and
-                     "urn:S2OPC:TestServer1" == Servers[0].ApplicationUri and
-                     "urn:S2OPC:TestServer2" == Servers[1].ApplicationUri)
-                    )
-
-    # Filter using the serverUri: request server 1 & 2 & 3
-    params.ServerUris = ["urn:S2OPC:TestServer1", "urn:S2OPC:TestServer2", "urn:S2OPC:TestServer3"]
-    Servers = client.uaclient.find_servers(params)
-    logger.add_test('FindServers test - filter with serverUri of server 1 & 2 & 3: expect 3 registered server',
-                    (3 == len(Servers) and
-                     "urn:S2OPC:TestServer1" == Servers[0].ApplicationUri and
-                     "urn:S2OPC:TestServer2" == Servers[1].ApplicationUri and
-                     "urn:S2OPC:TestServer3" == Servers[2].ApplicationUri)
-                    )
-
-    # UnRegister all servers
-    local_register_server2(client, logger, "TestServer1", defaultAddress, [], False)
-    local_register_server2(client, logger, "TestServer2", defaultAddress, [], False)
-    local_register_server2(client, logger, "TestServer3", defaultAddress, [], False)
+        # UnRegister the server and check not present anymore
+        local_register_server2(client, logger, "TestServer1", registeredAddress, allServerCapabilities, False)
+        Servers = client.uaclient.find_servers(params)
+        logger.add_test('FindServers test - expect 0 registered server + self',
+                        1 == len(Servers) and
+                        check_self_in_find_servers_response(defaultAddress, Servers[0]))
 
 
 def discovery_server_tests(client, logger):

@@ -33,7 +33,8 @@ SEES
     message_out_bs
 
 PROMOTES
-    set_register_server2_resp_configuration_results
+    set_register_server2_resp_configuration_results,
+    check_register_server2_caller
 
 OPERATIONS
 

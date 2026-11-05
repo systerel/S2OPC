@@ -21,9 +21,9 @@
 
  File Name            : msg_register_server2_bs.h
 
- Date                 : 04/08/2022 14:53:38
+ Date                 : 05/11/2026 16:51:33
 
- C Translator Version : tradc Java V1.2 (06/02/2022)
+ C Translator Version : tradc Java V2.0 (2026-09-14)
 
 ******************************************************************************/
 
@@ -57,6 +57,10 @@ extern void msg_register_server2_bs__check_mdns_server_capabilities(
 extern void msg_register_server2_bs__check_mdns_server_name(
    const constants__t_MdnsDiscoveryConfig_i msg_register_server2_bs__p_mdns_discovery_configuration,
    t_bool * const msg_register_server2_bs__p_valid_mdns_server_name);
+extern void msg_register_server2_bs__check_register_server2_caller(
+   const constants__t_RegisteredServer_i msg_register_server2_bs__p_registered_server,
+   const constants__t_channel_config_idx_i msg_register_server2_bs__p_channel_config_idx,
+   constants_statuscodes_bs__t_StatusCode_i * const msg_register_server2_bs__p_sc);
 extern void msg_register_server2_bs__check_registered_discovery_url(
    const constants__t_RegisteredServer_i msg_register_server2_bs__p_registered_server,
    t_bool * const msg_register_server2_bs__p_valid_discovery_url);

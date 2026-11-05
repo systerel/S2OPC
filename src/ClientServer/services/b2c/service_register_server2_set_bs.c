@@ -22,6 +22,7 @@
 #include "service_discovery_servers_internal.h"
 #include "sopc_assert.h"
 #include "sopc_date_time.h"
+#include "sopc_logger.h"
 #include "sopc_macros.h"
 #include "sopc_mem_alloc.h"
 #include "sopc_singly_linked_list.h"
@@ -54,13 +55,13 @@ void service_register_server2_set_bs__add_to_registered_server2_set(
     SOPC_ASSERT(service_register_server2_set_bs__p_recordId >= 0);
     *service_register_server2_set_bs__alloc_success = false;
     SOPC_RegisterServer2Record_Internal* newRecord = SOPC_Calloc(1, sizeof(*newRecord));
-    if (NULL == newRecord)
+    void* added = NULL;
+    if (NULL != newRecord)
     {
-        return;
+        added = (void*) SOPC_SLinkedList_Append(
+            registeredServer2List, (uint32_t) service_register_server2_set_bs__p_recordId, (uintptr_t) newRecord);
     }
-    void* added = (void*) SOPC_SLinkedList_Append(
-        registeredServer2List, (uint32_t) service_register_server2_set_bs__p_recordId, (uintptr_t) newRecord);
-    if (added == newRecord)
+    if (NULL != newRecord && added == newRecord)
     {
         // Move RegisteredServer
         OpcUa_RegisteredServer_Initialize(&newRecord->registeredServer);
@@ -97,6 +98,15 @@ void service_register_server2_set_bs__add_to_registered_server2_set(
     else
     {
         SOPC_Free(newRecord);
+    }
+    if (!*service_register_server2_set_bs__alloc_success)
+    {
+        SOPC_Logger_TraceError(
+            SOPC_LOG_MODULE_CLIENTSERVER,
+            "RegisterServer2: out of memory, record not created for serverUri=%s (recordId=%" PRId32
+            "), previous record with the same serverUri (if any) has been removed",
+            SOPC_String_GetRawCString(&service_register_server2_set_bs__p_registered_server->ServerUri),
+            service_register_server2_set_bs__p_recordId);
     }
 }
 

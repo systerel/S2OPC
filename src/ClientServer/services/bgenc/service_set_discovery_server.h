@@ -21,9 +21,9 @@
 
  File Name            : service_set_discovery_server.h
 
- Date                 : 03/03/2026 14:59:11
+ Date                 : 05/11/2026 16:51:16
 
- C Translator Version : tradc Java V1.2 (06/02/2022)
+ C Translator Version : tradc Java V2.0 (2026-09-14)
 
 ******************************************************************************/
 
@@ -113,6 +113,8 @@ extern void service_set_discovery_server__treat_find_servers_request(
 extern void service_set_discovery_server__treat_register_server2_request(
    const constants__t_msg_i service_set_discovery_server__req_msg,
    const constants__t_msg_i service_set_discovery_server__resp_msg,
+   const t_bool service_set_discovery_server__p_is_local,
+   const constants__t_channel_config_idx_i service_set_discovery_server__p_channel_config_idx,
    constants_statuscodes_bs__t_StatusCode_i * const service_set_discovery_server__ret);
 
 #endif
