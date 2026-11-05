@@ -81,6 +81,7 @@ secure_channel_level_Sign_B256Sha256_2048bit.tap
 secure_channel_level_Sign_B256_2048bit.tap
 session_timeout.tap
 toolkit_test_client_conn_lifetime.tap
+toolkit_test_discovery_register_server2.tap
 toolkit_test_file_transfer.tap
 toolkit_test_server_client.tap
 toolkit_test_server_client_busy.tap

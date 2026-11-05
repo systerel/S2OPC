@@ -315,6 +315,9 @@ static const expected_server server1 = {"TestServer1", "urn:S2OPC:TestServer1", 
                                         allServerCapabilities, NB_ALL_SERVER_CAPABILITIES};
 static const expected_server server1Updated = {"TestServer1", "urn:S2OPC:TestServer1", DISCOVERY_OTHER_URL,
                                                allServerCapabilities, NB_ALL_SERVER_CAPABILITIES};
+/* Same ServerUri as server1 except for the case: distinct record (Part 3 4.2: case sensitive URI comparison) */
+static const expected_server server1OtherCase = {"TESTSERVER1", "urn:S2OPC:TESTSERVER1", DISCOVERY_DEFAULT_URL,
+                                                 naCapability, 1};
 static const expected_server server2 = {"TestServer2", "urn:S2OPC:TestServer2", DISCOVERY_DEFAULT_URL, naCapability, 1};
 static const expected_server server3 = {"TestServer3", "urn:S2OPC:TestServer3", DISCOVERY_DEFAULT_URL, ldsCapability,
                                         1};
@@ -577,6 +580,8 @@ static SOPC_ReturnStatus test_local_discovery_records(void)
     const expected_server* srvSelf[] = {&serverSelf};
     const expected_server* srv1u[] = {&server1Updated};
     const expected_server* srv1uSelf[] = {&server1Updated, &serverSelf};
+    const expected_server* srv1uc[] = {&server1Updated, &server1OtherCase};
+    const expected_server* srv1ucSelf[] = {&server1Updated, &server1OtherCase, &serverSelf};
     const expected_server* srv1u2[] = {&server1Updated, &server2};
     const expected_server* srv1u2Self[] = {&server1Updated, &server2, &serverSelf};
     const expected_server* srv1u3[] = {&server1Updated, &server3};
@@ -586,6 +591,7 @@ static SOPC_ReturnStatus test_local_discovery_records(void)
     const expected_server* srv3[] = {&server3};
     const char* uris1[] = {"urn:S2OPC:TestServer1"};
     const char* uris3[] = {"urn:S2OPC:TestServer3"};
+    const char* uris1Lower[] = {"urn:s2opc:testserver1"};
     const char* uris12[] = {"urn:S2OPC:TestServer1", "urn:S2OPC:TestServer2"};
     const char* uris123[] = {"urn:S2OPC:TestServer1", "urn:S2OPC:TestServer2", "urn:S2OPC:TestServer3"};
     uint32_t recordIds[3] = {0};
@@ -610,6 +616,16 @@ static SOPC_ReturnStatus test_local_discovery_records(void)
                                       NB_ALL_SERVER_CAPABILITIES, true);
     ok = ok && check_find_servers_on_network("record updated", 0, 0, NULL, 0, srv1u, 1, NULL);
     ok = ok && check_find_servers("record updated", NULL, 0, srv1uSelf, 2);
+
+    // ServerUris differing only by case are distinct records (Part 3 4.2: case sensitive URI comparison)
+    ok = ok && local_register_server2("TESTSERVER1", DISCOVERY_DEFAULT_URL, naCapability, 1, true);
+    ok = ok && check_find_servers_on_network("other case record", 0, 0, NULL, 0, srv1uc, 2, NULL);
+    ok = ok && check_find_servers("other case record", NULL, 0, srv1ucSelf, 3);
+    ok = ok && check_find_servers("filter server 1 exact case", uris1, 1, srv1u, 1);
+    ok = ok && check_find_servers("filter server 1 other case", uris1Lower, 1, NULL, 0);
+    ok = ok && local_register_server2("TESTSERVER1", DISCOVERY_DEFAULT_URL, NULL, 0, false);
+    ok = ok && check_find_servers_on_network("other case record removed", 0, 0, NULL, 0, srv1u, 1, NULL);
+    ok = ok && check_find_servers("other case record removed", NULL, 0, srv1uSelf, 2);
 
     // 3 servers with all, unknown ("NA") and "LDS" only capabilities
     ok = ok && local_register_server2("TestServer2", DISCOVERY_DEFAULT_URL, naCapability, 1, true);

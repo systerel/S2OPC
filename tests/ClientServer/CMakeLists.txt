@@ -953,6 +953,13 @@ target_include_directories(toolkit_test_discovery_server PRIVATE "${S2OPC_ROOT_P
 target_compile_options(toolkit_test_discovery_server PRIVATE ${S2OPC_COMPILER_FLAGS})
 target_compile_definitions(toolkit_test_discovery_server PRIVATE ${S2OPC_DEFINITIONS})
 
+# RegisterServer2 caller checks (secure channel and certificate ApplicationUri), run against toolkit_test_discovery_server
+add_executable(toolkit_test_discovery_register_server2 "validation_tests/client/toolkit_test_discovery_register_server2.c")
+target_link_libraries(toolkit_test_discovery_register_server2 PRIVATE s2opc_clientserver Check::check)
+target_include_directories(toolkit_test_discovery_register_server2 PRIVATE "${S2OPC_ROOT_PATH}/samples/ClientServer/data/cert")
+target_compile_options(toolkit_test_discovery_register_server2 PRIVATE ${S2OPC_COMPILER_FLAGS})
+target_compile_definitions(toolkit_test_discovery_register_server2 PRIVATE ${S2OPC_DEFINITIONS})
+
 # Tests run definition #
 
 #Note: use absolute path for scripts to allow ctest to be run from another another path
@@ -1110,6 +1117,16 @@ function(s2opc_client_self_validation_test name)
 endfunction()
 
 s2opc_custom_server_validation_test("toolkit_test_discovery_server" "client.py")
+add_test(NAME "validation::toolkit_test_discovery_register_server2"
+  WORKING_DIRECTORY ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}
+  COMMAND
+  "${Python3_EXECUTABLE}" "${S2OPC_ROOT_PATH}/tests/ClientServer/scripts/with-opc-server.py"
+  "--wait-server-timeout" "${S2OPC_WITH_OPC_SERVER_READY_TIMEOUT}"
+  "--server-wd" $<TARGET_FILE_DIR:toolkit_test_discovery_server>
+  "--server-cmd" $<TARGET_FILE:toolkit_test_discovery_server>
+  "./toolkit_test_discovery_register_server2")
+set_tests_properties("validation::toolkit_test_discovery_register_server2" PROPERTIES
+  ENVIRONMENT "CK_TAP_LOG_FILE_NAME=toolkit_test_discovery_register_server2.tap")
 s2opc_server_validation_test("client_sc_renew.py")
 s2opc_server_validation_test("client_session_timeout.py")
 s2opc_server_validation_test("client_sc_establish_timeout.py")
