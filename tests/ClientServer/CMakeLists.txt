@@ -263,6 +263,31 @@ add_custom_command(
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/data/cert/check_sc_test/check_sc_server_2k_cert.der ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/check_sc_rcv_encrypted_buffer_data/)
 s2opc_unit_test(check_sc_rcv_encrypted_buffer)
 
+# Secure channels tests: server reverse connection timeouts (short timeouts compiled in for this target only)
+file(GLOB SECURE_CHANNELS_SERVER_REVERSE_TEST CONFIGURE_DEPENDS
+  "unit_tests/secure_channels/event_recorder.c"
+  "unit_tests/secure_channels/check_sc_rcv_helpers.c"
+  "unit_tests/secure_channels/check_sc_server_reverse.c"
+  "unit_tests/secure_channels/event_helpers.c"
+  "${S2OPC_ROOT_PATH}/src/Common/helpers/sopc_helper_encode.c"
+  "unit_tests/secure_channels/stubs/*.c")
+
+add_executable(check_sc_server_reverse ${SECURE_CHANNELS_SRC}
+  ${SECURE_CHANNELS_SERVER_REVERSE_TEST})
+target_link_libraries(check_sc_server_reverse PRIVATE Check::check s2opc_common)
+# Test constants are compile options with -U then -D: compile options follow CMAKE_C_FLAGS on the command line,
+# so the test values replace a value defined in CMAKE_C_FLAGS without a redefinition error
+target_compile_options(check_sc_server_reverse PRIVATE ${S2OPC_COMPILER_FLAGS} "-US2OPC_HAS_AUDITING"
+  -USOPC_SC_CONNECTION_TIMEOUT_MS -DSOPC_SC_CONNECTION_TIMEOUT_MS=1000
+  -USOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS -DSOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS=5000
+  -USOPC_REVERSE_CONNECTION_RETRY_DELAY_MS -DSOPC_REVERSE_CONNECTION_RETRY_DELAY_MS=100)
+target_compile_definitions(check_sc_server_reverse PRIVATE ${S2OPC_DEFINITIONS})
+target_include_directories(check_sc_server_reverse PRIVATE "unit_tests/secure_channels/stubs"
+  "unit_tests/secure_channels"
+  "unit_tests/helpers"
+  ${S2OPC_CLIENTSERVER_INTERNAL_INCLUDES})
+s2opc_unit_test(check_sc_server_reverse)
+
 # Sockets (stubbed on services side) tests
 file(GLOB SOCKETS_SRC CONFIGURE_DEPENDS "${S2OPC_ROOT_PATH}/src/ClientServer/sockets/*.c")
 

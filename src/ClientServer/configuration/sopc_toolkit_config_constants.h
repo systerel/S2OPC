@@ -126,6 +126,10 @@
 
 /** @brief Elapsed time after which SC connection establishment is considered timeout
  * (elapsed time between socket connection and OPN response message)
+ *
+ * \note For a server reverse connection, the wait for the Hello message after the ReverseHello was sent
+ *       is bounded by ::SOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS instead.
+ *       This timeout applies again from the Hello reception to the OPN response.
  * */
 #ifndef SOPC_SC_CONNECTION_TIMEOUT_MS
 #define SOPC_SC_CONNECTION_TIMEOUT_MS 10000
@@ -144,6 +148,18 @@
 /** @brief Delay for reception of reverse hello message after server socket connection */
 #ifndef SOPC_REVERSE_CONNECTION_RECEIVE_RHE_DELAY_MS
 #define SOPC_REVERSE_CONNECTION_RECEIVE_RHE_DELAY_MS 1000
+#endif
+
+/** @brief Server reverse connection: maximum time to wait for the Hello message after the ReverseHello was sent.
+ *
+ * OPC UA Part 6 (7.1.3) allows the client to keep the socket open and pause after the ReverseHello.
+ * On expiry, the server sends an ERR message (Bad_Timeout), closes the socket and opens a new reverse connection.
+ *
+ * \note 0 means no limit. It is not recommended because a vanished client would keep the reverse connection
+ *       half-open.
+ */
+#ifndef SOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS
+#define SOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS 3600000
 #endif
 
 /* SESSION CONFIGURATION */

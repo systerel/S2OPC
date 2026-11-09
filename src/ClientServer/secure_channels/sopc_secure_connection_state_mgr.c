@@ -23,6 +23,7 @@
 
 #include <inttypes.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -242,24 +243,45 @@ bool SC_CloseConnection(uint32_t connectionIdx, bool socketFailure)
     return result;
 }
 
-static SOPC_ReturnStatus SC_StartConnectionEstablishTimer(uint32_t* timerId, uint32_t connectionIdx)
+/* Generation counter value of the last connection timer started.
+ * It is global to all connections because a released connection is reset and its index is reused.
+ * The event of a cancelled timer can already be posted, so the timer event handlers ignore an event
+ * whose generation counter differs from the one of the current connection timer.
+ */
+static uint32_t connectionTimerGenerationCounter = 0;
+
+/* Starts the connection timer raising timerEvent for the connection after delayMs.
+ * The event carries the timer generation in its params. */
+static SOPC_ReturnStatus SC_StartConnectionTimer(SOPC_SecureConnection* scConnection,
+                                                 uint32_t connectionIdx,
+                                                 SOPC_SecureChannels_TimerEvent timerEvent,
+                                                 uint64_t delayMs)
 {
-    SOPC_ASSERT(NULL != timerId);
+    SOPC_ASSERT(NULL != scConnection);
     SOPC_ASSERT(connectionIdx > 0);
     SOPC_ASSERT(connectionIdx <= SOPC_MAX_SECURE_CONNECTIONS_PLUS_BUFFERED);
     SOPC_LooperEvent event;
     SOPC_ReturnStatus status = SOPC_STATUS_NOK;
-    event.eltId = connectionIdx;
-    event.event = TIMER_SC_CONNECTION_TIMEOUT;
-    event.params = (uintptr_t) NULL;
-    event.auxParam = 0;
-    *timerId = SOPC_EventTimer_Create(secureChannelsTimerEventHandler, event, SOPC_SC_CONNECTION_TIMEOUT_MS);
 
-    if (0 == *timerId)
+    connectionTimerGenerationCounter++;
+    if (0 == connectionTimerGenerationCounter)
+    {
+        // 0 means that no timer was started on the connection, so it is skipped on wrap-around
+        connectionTimerGenerationCounter++;
+    }
+    scConnection->connectionTimerGenerationCount = connectionTimerGenerationCounter;
+
+    event.eltId = connectionIdx;
+    event.event = (int32_t) timerEvent;
+    event.params = (uintptr_t) connectionTimerGenerationCounter;
+    event.auxParam = 0;
+    scConnection->connectionTimeoutTimerId = SOPC_EventTimer_Create(secureChannelsTimerEventHandler, event, delayMs);
+
+    if (0 == scConnection->connectionTimeoutTimerId)
     {
         SOPC_Logger_TraceError(SOPC_LOG_MODULE_CLIENTSERVER,
-                               "Services: connection=%" PRIu32 " connection establishment timer creation failed",
-                               connectionIdx);
+                               "Services: connection=%" PRIu32 " connection timer creation failed (event=%" PRIi32 ")",
+                               connectionIdx, (int32_t) timerEvent);
     }
     else
     {
@@ -267,6 +289,47 @@ static SOPC_ReturnStatus SC_StartConnectionEstablishTimer(uint32_t* timerId, uin
     }
 
     return status;
+}
+
+static SOPC_ReturnStatus SC_StartConnectionEstablishTimer(SOPC_SecureConnection* scConnection, uint32_t connectionIdx)
+{
+    return SC_StartConnectionTimer(scConnection, connectionIdx, TIMER_SC_CONNECTION_TIMEOUT,
+                                   SOPC_SC_CONNECTION_TIMEOUT_MS);
+}
+
+/* Server reverse connection: replaces the connection establishment timer by the wait for Hello timer.
+ * No timer is started if SOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS is 0 (no limit). */
+static SOPC_ReturnStatus SC_Server_StartReverseWaitHelloTimer(SOPC_SecureConnection* scConnection,
+                                                              uint32_t connectionIdx)
+{
+    SOPC_ASSERT(NULL != scConnection);
+    SOPC_ASSERT(scConnection->isServerConnection && scConnection->isReverseConnection);
+    SOPC_ReturnStatus status = SOPC_STATUS_OK;
+
+    SOPC_EventTimer_Cancel(scConnection->connectionTimeoutTimerId);
+    scConnection->connectionTimeoutTimerId = 0;
+#if SOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS > 0
+    status = SC_StartConnectionTimer(scConnection, connectionIdx, TIMER_SC_SERVER_REVERSE_HEL_WAIT,
+                                     SOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS);
+#else
+    SOPC_UNUSED_ARG(connectionIdx);
+    // No timer is active, so a timeout event of the cancelled establishment timer is ignored
+    scConnection->connectionTimerGenerationCount = 0;
+#endif
+    return status;
+}
+
+/* Server reverse connection: when Hello is received, the wait for Hello timer is replaced
+ * by a new connection establishment timer, which bounds the HEL/ACK/OPN sequence. */
+static bool SC_Server_ReverseRestartEstablishTimer(SOPC_SecureConnection* scConnection, uint32_t connectionIdx)
+{
+    SOPC_ASSERT(NULL != scConnection);
+    SOPC_ASSERT(scConnection->isServerConnection && scConnection->isReverseConnection);
+
+    SOPC_EventTimer_Cancel(scConnection->connectionTimeoutTimerId);
+    scConnection->connectionTimeoutTimerId = 0;
+    SOPC_ReturnStatus status = SC_StartConnectionEstablishTimer(scConnection, connectionIdx);
+    return SOPC_STATUS_OK == status;
 }
 
 static void SC_Server_StartReverseConnRetryTimer(uint32_t* timerId, uint32_t endpointConfigIdx, uint16_t reverseConnIdx)
@@ -1754,6 +1817,12 @@ static bool SC_ServerTransition_TcpReverseInit_To_TcpInit(SOPC_SecureConnection*
 
         if (SOPC_STATUS_OK == status)
         {
+            // The client can pause after ReverseHello (Part 6, 7.1.3), so the wait for Hello uses a dedicated timeout
+            status = SC_Server_StartReverseWaitHelloTimer(scConnection, scConnectionIdx);
+        }
+
+        if (SOPC_STATUS_OK == status)
+        {
             result = true;
         }
     }
@@ -2681,8 +2750,7 @@ static bool initServerSC(uint32_t socketIndex,
     if (result)
     {
         // Activate SC connection timeout (server side)
-        SOPC_ReturnStatus status =
-            SC_StartConnectionEstablishTimer(&(scConnection->connectionTimeoutTimerId), *connIdx);
+        SOPC_ReturnStatus status = SC_StartConnectionEstablishTimer(scConnection, *connIdx);
         result = (SOPC_STATUS_OK == status);
     }
 
@@ -2901,6 +2969,7 @@ void SOPC_SecureConnectionStateMgr_OnInternalEvent(SOPC_SecureChannels_InternalE
     char* serverURI = NULL;
     char* serverURL = NULL;
     bool result = false;
+    bool timerRestarted = true;
 
     switch (event)
     {
@@ -2995,11 +3064,24 @@ void SOPC_SecureConnectionStateMgr_OnInternalEvent(SOPC_SecureChannels_InternalE
             SC_CloseSecureConnection(scConnection, eltId, false, false, OpcUa_BadTcpMessageTypeInvalid,
                                      "Hello message received not expected", NULL);
         }
-        else if (!SC_ServerTransition_TcpInit_To_TcpNegotiate(scConnection, buffer, &errorStatus) ||
-                 !SC_ServerTransition_TcpNegotiate_To_ScInit(scConnection, eltId, buffer, &errorStatus))
+        else
         {
-            SC_CloseSecureConnection(scConnection, eltId, false, false, errorStatus, "Error on HELLO message treatment",
-                                     NULL);
+            if (scConnection->isReverseConnection)
+            {
+                timerRestarted = SC_Server_ReverseRestartEstablishTimer(scConnection, eltId);
+            }
+
+            if (!timerRestarted)
+            {
+                SC_CloseSecureConnection(scConnection, eltId, false, false, OpcUa_BadTcpInternalError,
+                                         "Error on HELLO message treatment", NULL);
+            }
+            else if (!SC_ServerTransition_TcpInit_To_TcpNegotiate(scConnection, buffer, &errorStatus) ||
+                     !SC_ServerTransition_TcpNegotiate_To_ScInit(scConnection, eltId, buffer, &errorStatus))
+            {
+                SC_CloseSecureConnection(scConnection, eltId, false, false, errorStatus,
+                                         "Error on HELLO message treatment", NULL);
+            }
         }
 
         SOPC_Buffer_Delete(buffer);
@@ -3525,6 +3607,10 @@ void SOPC_SecureConnectionStateMgr_OnTimerEvent(SOPC_SecureChannels_TimerEvent e
                                                 uintptr_t params,
                                                 uintptr_t auxParam)
 {
+    SOPC_SecureConnection* scConnection = NULL;
+    SOPC_SentRequestMsg_Context* msgCtx = NULL;
+    bool outdatedTimer = false;
+
     switch (event)
     {
     /* Timer events */
@@ -3534,30 +3620,83 @@ void SOPC_SecureConnectionStateMgr_OnTimerEvent(SOPC_SecureChannels_TimerEvent e
                                eltId);
 
         /* id = secure channel connection index*/
-        SOPC_SecureConnection* scConnection = SC_GetConnection(eltId);
+        scConnection = SC_GetConnection(eltId);
 
         if (scConnection == NULL)
         {
             return;
         }
 
-        scConnection->connectionTimeoutTimerId = 0; // Timer is expired, do not keep reference on it
-
-        // In case of client reverse connection, remove it from reverse endpoint immediately (next event)
-        if (!scConnection->isServerConnection && scConnection->isReverseConnection &&
-            SECURE_CONNECTION_STATE_TCP_REVERSE_INIT == scConnection->state)
+        // Generation 0 means that no connection timer is active
+        outdatedTimer = (0 == scConnection->connectionTimerGenerationCount ||
+                         (uintptr_t) scConnection->connectionTimerGenerationCount != params);
+        if (outdatedTimer)
         {
-            SOPC_SecureChannels_EnqueueInternalEventAsNext(
-                INT_EP_SC_DISCONNECTED, scConnection->clientReverseEpConfigIdx, (uintptr_t) NULL, (uintptr_t) eltId);
+            // The timer of this event was cancelled or replaced after the event was posted,
+            // so the event is ignored and the current timer is kept
+            SOPC_Logger_TraceDebug(SOPC_LOG_MODULE_CLIENTSERVER,
+                                   "ScStateMgr: TIMER_SC_CONNECTION_TIMEOUT scIdx=%" PRIu32 " ignored (outdated timer)",
+                                   eltId);
+        }
+        else
+        {
+            scConnection->connectionTimeoutTimerId = 0; // Timer is expired, do not keep reference on it
+
+            // In case of client reverse connection, remove it from reverse endpoint immediately (next event)
+            if (!scConnection->isServerConnection && scConnection->isReverseConnection &&
+                SECURE_CONNECTION_STATE_TCP_REVERSE_INIT == scConnection->state)
+            {
+                SOPC_SecureChannels_EnqueueInternalEventAsNext(INT_EP_SC_DISCONNECTED,
+                                                               scConnection->clientReverseEpConfigIdx, (uintptr_t) NULL,
+                                                               (uintptr_t) eltId);
+            }
+
+            // Do not close a secure channel established just after the timeout
+            if (scConnection->state != SECURE_CONNECTION_STATE_SC_CONNECTED &&
+                scConnection->state != SECURE_CONNECTION_STATE_SC_CONNECTED_RENEW)
+            {
+                // SC_SC_CONNECTION_TIMEOUT will be generated in close SC function fpr client side
+                SC_CloseSecureConnection(scConnection, eltId, false, false, OpcUa_BadTimeout,
+                                         "SecureConnection: disconnected (TIMER_SC_CONNECTION_TIMEOUT event)", NULL);
+            }
+        }
+        break;
+    }
+    case TIMER_SC_SERVER_REVERSE_HEL_WAIT:
+    {
+        SOPC_Logger_TraceDebug(SOPC_LOG_MODULE_CLIENTSERVER,
+                               "ScStateMgr: TIMER_SC_SERVER_REVERSE_HEL_WAIT scIdx=%" PRIu32, eltId);
+
+        /* id = secure channel connection index*/
+        scConnection = SC_GetConnection(eltId);
+
+        if (scConnection == NULL)
+        {
+            return;
         }
 
-        // Check SC not established before closing SC + avoid to close a secure channel established just after timeout
-        if (scConnection->state != SECURE_CONNECTION_STATE_SC_CONNECTED &&
-            scConnection->state != SECURE_CONNECTION_STATE_SC_CONNECTED_RENEW)
+        // Generation 0 means that no connection timer is active
+        outdatedTimer = (0 == scConnection->connectionTimerGenerationCount ||
+                         (uintptr_t) scConnection->connectionTimerGenerationCount != params);
+        if (outdatedTimer)
         {
-            // SC_SC_CONNECTION_TIMEOUT will be generated in close SC function fpr client side
+            // The timer of this event was cancelled or replaced after the event was posted,
+            // so the event is ignored and the current timer is kept
+            SOPC_Logger_TraceDebug(
+                SOPC_LOG_MODULE_CLIENTSERVER,
+                "ScStateMgr: TIMER_SC_SERVER_REVERSE_HEL_WAIT scIdx=%" PRIu32 " ignored (outdated timer)", eltId);
+        }
+        // Check Hello still not received (avoid closing a connection which received Hello just after timeout)
+        else if (scConnection->isServerConnection && scConnection->isReverseConnection &&
+                 SECURE_CONNECTION_STATE_TCP_INIT == scConnection->state)
+        {
+            scConnection->connectionTimeoutTimerId = 0; // Timer is expired, do not keep reference on it
+            SOPC_Logger_TraceWarning(
+                SOPC_LOG_MODULE_CLIENTSERVER,
+                "ScStateMgr: reverse connection scIdx=%" PRIu32 " closed: no Hello received after ReverseHello", eltId);
+            // ERR message is sent, then a new reverse connection is attempted (see SC_CloseSecureConnection)
             SC_CloseSecureConnection(scConnection, eltId, false, false, OpcUa_BadTimeout,
-                                     "SecureConnection: disconnected (TIMER_SC_CONNECTION_TIMEOUT event)", NULL);
+                                     "SecureConnection: no Hello received after ReverseHello", NULL);
         }
         break;
     }
@@ -3583,7 +3722,7 @@ void SOPC_SecureConnectionStateMgr_OnTimerEvent(SOPC_SecureChannels_TimerEvent e
         SOPC_Logger_TraceDebug(SOPC_LOG_MODULE_CLIENTSERVER, "ScStateMgr: TIMER_SC_CLIENT_OPN_RENEW scIdx=%" PRIu32,
                                eltId);
 
-        SOPC_SecureConnection* scConnection = SC_GetConnection(eltId);
+        scConnection = SC_GetConnection(eltId);
 
         if (scConnection == NULL)
         {
@@ -3610,7 +3749,7 @@ void SOPC_SecureConnectionStateMgr_OnTimerEvent(SOPC_SecureChannels_TimerEvent e
                                " reqHandle=%" PRIuPTR,
                                eltId, auxParam, params);
 
-        SOPC_SecureConnection* scConnection = SC_GetConnection(eltId);
+        scConnection = SC_GetConnection(eltId);
 
         if (scConnection == NULL || scConnection->state == SECURE_CONNECTION_STATE_SC_CLOSED ||
             scConnection->state == SECURE_CONNECTION_STATE_SC_CLOSING)
@@ -3618,7 +3757,7 @@ void SOPC_SecureConnectionStateMgr_OnTimerEvent(SOPC_SecureChannels_TimerEvent e
             return;
         }
 
-        SOPC_SentRequestMsg_Context* msgCtx = (SOPC_SentRequestMsg_Context*) SOPC_SLinkedList_FindFromId(
+        msgCtx = (SOPC_SentRequestMsg_Context*) SOPC_SLinkedList_FindFromId(
             scConnection->tcpSeqProperties.sentRequestIds, (uint32_t) auxParam);
 
         if (msgCtx == NULL)
@@ -3913,7 +4052,7 @@ void SOPC_SecureConnectionStateMgr_Dispatcher(SOPC_SecureChannels_InputEvent eve
             // Require a socket connection for this secure connection
 
             // Activate SC connection timeout (client side)
-            SOPC_ReturnStatus status = SC_StartConnectionEstablishTimer(&(scConnection->connectionTimeoutTimerId), idx);
+            SOPC_ReturnStatus status = SC_StartConnectionEstablishTimer(scConnection, idx);
             if (SOPC_STATUS_OK == status)
             {
                 if (SC_CONNECT == event)

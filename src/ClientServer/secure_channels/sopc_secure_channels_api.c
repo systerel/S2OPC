@@ -147,6 +147,7 @@ void SOPC_SecureChannels_OnTimerEvent(SOPC_EventHandler* handler,
     /* Secure connection state manager */
     case TIMER_SC_CONNECTION_TIMEOUT:
     case TIMER_SC_SERVER_REVERSE_CONN_RETRY:
+    case TIMER_SC_SERVER_REVERSE_HEL_WAIT:
     case TIMER_SC_CLIENT_OPN_RENEW:
     case TIMER_SC_REQUEST_TIMEOUT:
         SOPC_SecureConnectionStateMgr_OnTimerEvent(timerEvent, id, params, auxParam);

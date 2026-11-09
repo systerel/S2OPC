@@ -26,6 +26,16 @@
 #include "sopc_event_handler.h"
 
 void WaitEvent(SOPC_AsyncQueue* queue, void** event);
+
+/**
+ * \brief Waits for the next event of a queue, as WaitEvent but with a given timeout.
+ *        Asserts on timeout.
+ *
+ * \param queue      Queue of the event
+ * \param[out] event The dequeued event
+ * \param timeoutMs  Maximum wait duration in milliseconds
+ */
+void WaitEventTimeout(SOPC_AsyncQueue* queue, void** event, uint32_t timeoutMs);
 bool CheckEvent(const char* event_type,
                 SOPC_LooperEvent* event,
                 int32_t expected_event,

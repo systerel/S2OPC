@@ -60,6 +60,7 @@ ask_password.tap
 check_security_policy_config.tap
 check_sc_rcv_buffer.tap
 check_sc_rcv_encrypted_buffer.tap
+check_sc_server_reverse.tap
 check_sks.tap
 check_sockets.tap
 check_wrapper.tap

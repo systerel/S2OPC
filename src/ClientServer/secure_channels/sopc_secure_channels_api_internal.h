@@ -170,7 +170,8 @@ typedef enum
     TIMER_SC_CONNECTION_TIMEOUT = 0x500, /**<
                                               Clears the secure channel data (if it is still not connected) and
                                               notifies it.<br/>
-                                              id = secure channel connection index */
+                                              id = secure channel connection index<br/>
+                                              params = connection timer generation counter */
     TIMER_SC_SERVER_REVERSE_CONN_RETRY,  /**< This event is triggered on connection retry timeout
                                               after a reverse connection failure.<br/>
                                               A new reverse connection event ::INT_EP_SC_REVERSE_CONNECT will be
@@ -178,6 +179,11 @@ typedef enum
                                               id = endpoint configuration index<br/>
                                               params = reverse connection index in endpoint
                                           */
+    TIMER_SC_SERVER_REVERSE_HEL_WAIT,    /**< Server reverse connection: if no Hello message is received during
+                                              ::SOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS after ReverseHello
+                                              was sent, the connection is closed.<br/>
+                                              params = connection timer generation counter<br/>
+                                              id = secure channel connection index */
     TIMER_SC_CLIENT_OPN_RENEW,           /**<
                                               Renews the secure channel security token.<br/>
                                               id = secure channel connection index */

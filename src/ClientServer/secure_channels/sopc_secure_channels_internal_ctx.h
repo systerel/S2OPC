@@ -183,6 +183,8 @@ typedef struct SOPC_SecureConnection
 
     // SC connection timeout management
     uint32_t connectionTimeoutTimerId;
+    uint32_t
+        connectionTimerGenerationCount; // generation counter value of the connection timer, also carried by its event
 
     // Message body content dependent properties
     SOPC_SecureConnection_TcpProperties tcpMsgProperties;

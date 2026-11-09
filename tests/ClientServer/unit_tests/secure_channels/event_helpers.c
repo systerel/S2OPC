@@ -27,14 +27,19 @@
 
 // Sleep timeout in milliseconds
 static const uint32_t sleepTimeout = 10;
-// Loop timeout in milliseconds
+// Loop timeout of WaitEvent in milliseconds
 static const uint32_t loopTimeout = 2000;
 
 void WaitEvent(SOPC_AsyncQueue* queue, void** event)
 {
+    WaitEventTimeout(queue, event, loopTimeout);
+}
+
+void WaitEventTimeout(SOPC_AsyncQueue* queue, void** event, uint32_t timeoutMs)
+{
     SOPC_ASSERT(queue != NULL);
 
-    for (uint32_t loopCount = 0; loopCount * sleepTimeout <= loopTimeout; ++loopCount)
+    for (uint32_t loopCount = 0; loopCount * sleepTimeout <= timeoutMs; ++loopCount)
     {
         SOPC_ReturnStatus status = SOPC_AsyncQueue_NonBlockingDequeue(queue, event);
 
