@@ -54,6 +54,7 @@
 #include "channel_mgr_bs.h"
 #include "session_core_1.h"
 #include "util_b2c.h"
+#include "util_cert.h"
 #include "util_user.h"
 
 #define MIN_LENGTH_NONCE 32
@@ -583,29 +584,15 @@ static SOPC_ReturnStatus check_application_uri(const SOPC_ByteString* certData,
         return status;
     }
 
-    SOPC_PKI_LeafProfile* pLeafProfile = NULL;
-    status = SOPC_PKIProvider_CreateLeafProfile(NULL, &pLeafProfile);
-
-    if (SOPC_STATUS_OK == status)
-    {
-        const char* cStringAppUri = SOPC_String_GetRawCString(appUri);
-        status = SOPC_PKIProvider_LeafProfileSetURI(pLeafProfile, cStringAppUri);
-    }
-    if (SOPC_STATUS_OK == status)
-    {
-        uint32_t error = 0;
-        status = SOPC_PKIProvider_CheckLeafCertificate(certificate, pLeafProfile, &error, NULL);
-    }
-    if (SOPC_STATUS_OK != status)
-    {
-        status = SOPC_PKIProvider_AddCertToRejectedList(pPKI, certificate);
-    }
-    else
+    if (util_cert__check_application_uri(certificate, SOPC_String_GetRawCString(appUri)))
     {
         *ok = true;
     }
+    else
+    {
+        status = SOPC_PKIProvider_AddCertToRejectedList(pPKI, certificate);
+    }
     SOPC_KeyManager_Certificate_Free(certificate);
-    SOPC_PKIProvider_DeleteLeafProfile(&pLeafProfile);
 
     return SOPC_STATUS_OK;
 }

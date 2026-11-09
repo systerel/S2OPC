@@ -29,9 +29,10 @@
 #include "sopc_logger.h"
 #include "sopc_macros.h"
 #include "sopc_mem_alloc.h"
-#include "sopc_pki_stack.h"
 #include "sopc_toolkit_config_internal.h"
 #include "sopc_types.h"
+
+#include "util_cert.h"
 
 /*------------------------
    INITIALISATION Clause
@@ -249,26 +250,14 @@ void msg_register_server2_bs__set_register_server2_resp_configuration_results(
 static bool is_peer_certificate_uri(SOPC_CertHolder* pCertHolder, const char* serverUri)
 {
     SOPC_CertificateList* pCert = NULL;
-    SOPC_PKI_LeafProfile* pLeafProfile = NULL;
-    uint32_t error = 0;
-
-    SOPC_ReturnStatus status = SOPC_KeyCertPair_GetCertCopy(pCertHolder, &pCert);
-    if (SOPC_STATUS_OK == status)
+    bool result = false;
+    // PKI validation of the certificate already done on secure channel opening
+    if (SOPC_STATUS_OK == SOPC_KeyCertPair_GetCertCopy(pCertHolder, &pCert))
     {
-        // Empty profile: only the URI of the subjectAltName is checked (PKI validation already done on OPN)
-        status = SOPC_PKIProvider_CreateLeafProfile(NULL, &pLeafProfile);
+        result = util_cert__check_application_uri(pCert, serverUri);
     }
-    if (SOPC_STATUS_OK == status)
-    {
-        status = SOPC_PKIProvider_LeafProfileSetURI(pLeafProfile, serverUri);
-    }
-    if (SOPC_STATUS_OK == status)
-    {
-        status = SOPC_PKIProvider_CheckLeafCertificate(pCert, pLeafProfile, &error, NULL);
-    }
-    SOPC_PKIProvider_DeleteLeafProfile(&pLeafProfile);
     SOPC_KeyManager_Certificate_Free(pCert);
-    return SOPC_STATUS_OK == status;
+    return result;
 }
 
 void msg_register_server2_bs__check_register_server2_caller(
