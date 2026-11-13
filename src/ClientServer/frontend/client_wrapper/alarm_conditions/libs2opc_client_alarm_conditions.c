@@ -224,10 +224,12 @@ static OpcUa_CreateMonitoredItemsResponse* create_monitored_item_event(
     }
     if (SOPC_STATUS_OK == status)
     {
-        // MI context is alarm group, used on receive events
-        const SOPC_MonitoredAlarmsGroup* monitoredItemCtxtAlarmsGroup[1] = {maGroup};
-        status = SOPC_ClientHelper_Subscription_CreateMonitoredItems(
-            subscription, createMonItReq, (const uintptr_t*) monitoredItemCtxtAlarmsGroup, createMonItResp);
+        // MI context is alarm group, used on receive events.
+        // Note: the array shall be declared with uintptr_t type (and not a pointer type casted into uintptr_t*)
+        // to avoid a strict aliasing violation (store could be removed by the optimizer, e.g. with LTO).
+        const uintptr_t monitoredItemCtxtAlarmsGroup[1] = {(uintptr_t) maGroup};
+        status = SOPC_ClientHelper_Subscription_CreateMonitoredItems(subscription, createMonItReq,
+                                                                     monitoredItemCtxtAlarmsGroup, createMonItResp);
     }
     if (SOPC_STATUS_OK != status)
     {
