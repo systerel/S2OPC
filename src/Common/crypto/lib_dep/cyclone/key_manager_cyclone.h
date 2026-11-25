@@ -34,9 +34,9 @@
 
 #if defined(__GNUC__) || defined(__clang__)
 #ifdef CYCLONE_CI_TEST_ONLY_RSA
-#include "rng/yarrow.h"
-// Only necessary for the placeholder RSA implementation
-extern YarrowContext yarrowContext;
+#include "rng/hmac_drbg.h"
+// Only necessary for the placeholder RSA implementation (name imposed by the patched mpi.c)
+extern HmacDrbgContext hmacDrbgContext;
 #endif
 #endif
 

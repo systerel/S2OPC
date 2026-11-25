@@ -40,6 +40,7 @@
 #include "key_manager_cyclone.h"
 
 #include "core/crypto.h"
+#include "hash/sha256.h"
 #include "pkc/rsa.h"
 #include "pkix/pem_decrypt.h"
 #include "pkix/pem_export.h"
@@ -54,7 +55,7 @@
 #include "pkix/x509_key_format.h"
 #include "pkix/x509_key_parse.h"
 #include "pkix/x509_sign_verify.h"
-#include "rng/yarrow.h"
+#include "rng/hmac_drbg.h"
 
 #ifndef X509_MAX_SUBJECT_ALT_NAMES
 #define X509_MAX_SUBJECT_ALT_NAMES 4u
@@ -63,10 +64,12 @@
 #define SOPC_RSA_EXPONENT 65537u
 #define SOPC_KEY_MANAGER_SHA1_SIZE 20
 #define SOPC_CSR_DER_MAX_SIZE 8192u
+// HMAC_DRBG with SHA-256 requires a seed of at least 48 bytes (SP 800-90A)
+#define SOPC_RSA_GEN_SEED_SIZE 48u
 
 #ifdef CYCLONE_CI_TEST_ONLY_RSA
-// Only necessary for the placeholder RSA implementation
-YarrowContext yarrowContext;
+// Only necessary for the placeholder RSA implementation (name imposed by the patched mpi.c)
+HmacDrbgContext hmacDrbgContext;
 #endif
 
 /* ------------------------------------------------------------------------------------------------
@@ -257,7 +260,7 @@ SOPC_ReturnStatus SOPC_KeyManager_AsymmetricKey_GenRSA(uint32_t RSAKeySize, SOPC
     return SOPC_STATUS_NOT_SUPPORTED;
 #endif
 #else
-    YarrowContext yarrowContext;
+    HmacDrbgContext hmacDrbgContext;
 #endif
 
     *ppKey = NULL;
@@ -274,21 +277,22 @@ SOPC_ReturnStatus SOPC_KeyManager_AsymmetricKey_GenRSA(uint32_t RSAKeySize, SOPC
     rsaInitPrivateKey(&pKey->privKey);
     rsaInitPublicKey(&pKey->pubKey);
 
-    error_t err = yarrowInit(&yarrowContext);
-    if (NO_ERROR == err)
+    error_t err = hmacDrbgInit(&hmacDrbgContext, SHA256_HASH_ALGO);
+    bool drbgInitialized = (NO_ERROR == err);
+    if (drbgInitialized)
     {
-        seed = SOPC_Buffer_Create(32);
-        status = SOPC_GetRandom(seed, 32);
+        seed = SOPC_Buffer_Create(SOPC_RSA_GEN_SEED_SIZE);
+        status = SOPC_GetRandom(seed, SOPC_RSA_GEN_SEED_SIZE);
     }
-    if (SOPC_STATUS_OK == status)
+    if (drbgInitialized && SOPC_STATUS_OK == status)
     {
         // SOPC_GetRandom returned good status : seed != NULL
         SOPC_ASSERT(NULL != seed);
-        err = yarrowSeed(&yarrowContext, seed->data, seed->length);
+        err = hmacDrbgSeed(&hmacDrbgContext, seed->data, seed->length);
     }
-    if (NO_ERROR == err)
+    if (NO_ERROR == err && SOPC_STATUS_OK == status)
     {
-        err = rsaGenerateKeyPair(YARROW_PRNG_ALGO, &yarrowContext, (size_t) RSAKeySize, SOPC_RSA_EXPONENT,
+        err = rsaGenerateKeyPair(HMAC_DRBG_PRNG_ALGO, &hmacDrbgContext, (size_t) RSAKeySize, SOPC_RSA_EXPONENT,
                                  &pKey->privKey, &pKey->pubKey);
     }
 
@@ -301,7 +305,10 @@ SOPC_ReturnStatus SOPC_KeyManager_AsymmetricKey_GenRSA(uint32_t RSAKeySize, SOPC
     {
         *ppKey = pKey;
     }
-    yarrowDeinit(&yarrowContext);
+    if (drbgInitialized)
+    {
+        hmacDrbgDeinit(&hmacDrbgContext);
+    }
     if (NULL != seed)
     {
         memset(seed->data, 0, seed->length);
