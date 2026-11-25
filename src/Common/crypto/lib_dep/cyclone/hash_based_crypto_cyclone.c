@@ -32,6 +32,10 @@
 #include "hash/sha256.h"
 #include "kdf/pbkdf.h"
 
+/* CycloneCRYPTO >= 2.6.6 renames the HMAC based pbkdf2() function into pbkdf2Hmac() */
+#define SOPC_CYCLONE_PBKDF2_HMAC_API \
+    ((CYCLONE_CRYPTO_MAJOR_VERSION * 10000 + CYCLONE_CRYPTO_MINOR_VERSION * 100 + CYCLONE_CRYPTO_REV_NUMBER) >= 20606)
+
 SOPC_ReturnStatus HashBasedCrypto_DeriveSecret_PBKDF2_HMAC_SHA256(const SOPC_ExposedBuffer* pSecret,
                                                                   uint32_t lenSecret,
                                                                   const SOPC_ExposedBuffer* pSalt,
@@ -51,8 +55,13 @@ SOPC_ReturnStatus HashBasedCrypto_DeriveSecret_PBKDF2_HMAC_SHA256(const SOPC_Exp
         return SOPC_STATUS_OUT_OF_MEMORY;
     }
 
+#if SOPC_CYCLONE_PBKDF2_HMAC_API
+    error_t errLib = pbkdf2Hmac(&sha256HashAlgo, pSecret, (size_t) lenSecret, pSalt, (size_t) lenSalt, iteration_count,
+                                pOutput, (size_t) lenOutput);
+#else
     error_t errLib = pbkdf2(&sha256HashAlgo, pSecret, (size_t) lenSecret, pSalt, (size_t) lenSalt, iteration_count,
                             pOutput, (size_t) lenOutput);
+#endif
 
     if (0 != errLib)
     {

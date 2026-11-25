@@ -45,6 +45,10 @@
 #include "hash/sha256.h"
 #include "mac/hmac.h"
 
+/* CycloneCRYPTO >= 2.6.6 adds the MGF1 hash parameter to RSA OAEP/PSS functions and the label length to OAEP ones */
+#define SOPC_CYCLONE_RSA_MGF_HASH_API \
+    ((CYCLONE_CRYPTO_MAJOR_VERSION * 10000 + CYCLONE_CRYPTO_MINOR_VERSION * 100 + CYCLONE_CRYPTO_REV_NUMBER) >= 20606)
+
 static error_t CyclonePrngRead(void* context, uint8_t* output, size_t length)
 {
     if (NULL == context || NULL == output || 0 == length)
@@ -521,8 +525,14 @@ SOPC_ReturnStatus AsymEncrypt_RSA_OAEP(const SOPC_CryptoProvider* pProvider,
             lenToCiph = lenPlainText;
         }
 
+#if SOPC_CYCLONE_RSA_MGF_HASH_API
+        // MGF1 uses the same hash function as OAEP, and no label is used
+        errLib = rsaesOaepEncrypt(&CyclonePrng, pProvider->pCryptolibContext, &pKey->pubKey, pHash, pHash, NULL, 0,
+                                  pInput, (size_t) lenToCiph, pOutput, &lenWritten);
+#else
         errLib = rsaesOaepEncrypt(&CyclonePrng, pProvider->pCryptolibContext, &pKey->pubKey, pHash, NULL, pInput,
                                   (size_t) lenToCiph, pOutput, &lenWritten);
+#endif
 
         if (0 != errLib)
         {
@@ -569,8 +579,14 @@ SOPC_ReturnStatus AsymDecrypt_RSA_OAEP(const SOPC_CryptoProvider* pProvider,
 
     while (lenCipherText > 0 && SOPC_STATUS_OK == status)
     {
+#if SOPC_CYCLONE_RSA_MGF_HASH_API
+        // MGF1 uses the same hash function as OAEP, and no label is used
+        errLib = rsaesOaepDecrypt(&pKey->privKey, pHash, pHash, NULL, 0, pInput, (size_t) lenMsgCiph, pOutput,
+                                  (size_t) lenMsgPlain, &lenDeciphed);
+#else
         errLib = rsaesOaepDecrypt(&pKey->privKey, pHash, NULL, pInput, (size_t) lenMsgCiph, pOutput,
                                   (size_t) lenMsgPlain, &lenDeciphed);
+#endif
 
         if (0 != errLib)
         {
@@ -744,8 +760,14 @@ SOPC_ReturnStatus AsymSign_RSASSA(const SOPC_CryptoProvider* pProvider,
                 return SOPC_STATUS_NOK;
             }
 
+#if SOPC_CYCLONE_RSA_MGF_HASH_API
+            // MGF1 uses the same hash function as PSS
+            errLib = rsassaPssSign(&CyclonePrng, pProvider->pCryptolibContext, &pKey->privKey, pHash, pHash, maxSaltLen,
+                                   hash, pSignature, &signatureLen);
+#else
             errLib = rsassaPssSign(&CyclonePrng, pProvider->pCryptolibContext, &pKey->privKey, pHash, maxSaltLen, hash,
                                    pSignature, &signatureLen);
+#endif
         }
         else
         {
@@ -810,7 +832,12 @@ SOPC_ReturnStatus AsymVerify_RSASSA(const SOPC_CryptoProvider* pProvider,
             }
 
             // Signature length = key length
+#if SOPC_CYCLONE_RSA_MGF_HASH_API
+            // MGF1 uses the same hash function as PSS
+            errLib = rsassaPssVerify(&pKey->pubKey, pHash, pHash, maxSaltLen, hash, pSignature, (size_t) keyLength);
+#else
             errLib = rsassaPssVerify(&pKey->pubKey, pHash, maxSaltLen, hash, pSignature, (size_t) keyLength);
+#endif
         }
         else
         {
