@@ -21,9 +21,9 @@
 
  File Name            : constants_statuscodes_bs.h
 
- Date                 : 03/06/2026 15:59:18
+ Date                 : 26/11/2026 10:30:06
 
- C Translator Version : tradc Java V1.2 (06/02/2022)
+ C Translator Version : tradc Java V2.0 (2026-09-14)
 
 ******************************************************************************/
 
@@ -107,6 +107,7 @@ typedef enum {
    constants_statuscodes_bs__e_sc_bad_message_not_available,
    constants_statuscodes_bs__e_sc_bad_index_range_invalid,
    constants_statuscodes_bs__e_sc_bad_index_range_no_data,
+   constants_statuscodes_bs__e_sc_bad_index_range_data_mismatch,
    constants_statuscodes_bs__e_sc_bad_user_access_denied,
    constants_statuscodes_bs__e_sc_bad_certificate_uri_invalid,
    constants_statuscodes_bs__e_sc_bad_security_checks_failed,

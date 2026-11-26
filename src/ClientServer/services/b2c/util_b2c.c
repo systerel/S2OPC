@@ -807,6 +807,9 @@ void util_status_code__B_to_C(constants_statuscodes_bs__t_StatusCode_i bstatus, 
     case constants_statuscodes_bs__e_sc_bad_index_range_no_data:
         *status = OpcUa_BadIndexRangeNoData;
         break;
+    case constants_statuscodes_bs__e_sc_bad_index_range_data_mismatch:
+        *status = OpcUa_BadIndexRangeDataMismatch;
+        break;
     case constants_statuscodes_bs__e_sc_bad_user_access_denied:
         *status = OpcUa_BadUserAccessDenied;
         break;
@@ -1201,6 +1204,9 @@ void util_status_code__C_to_B(SOPC_StatusCode status, constants_statuscodes_bs__
         break;
     case OpcUa_BadIndexRangeNoData:
         *bstatus = constants_statuscodes_bs__e_sc_bad_index_range_no_data;
+        break;
+    case OpcUa_BadIndexRangeDataMismatch:
+        *bstatus = constants_statuscodes_bs__e_sc_bad_index_range_data_mismatch;
         break;
     case OpcUa_BadUserAccessDenied:
         *bstatus = constants_statuscodes_bs__e_sc_bad_user_access_denied;

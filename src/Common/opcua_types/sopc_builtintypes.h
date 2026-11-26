@@ -1329,6 +1329,19 @@ SOPC_ReturnStatus SOPC_Variant_HasRange(const SOPC_Variant* variant,
                                         bool fullRange,
                                         bool* hasRange);
 SOPC_ReturnStatus SOPC_Variant_GetRange(SOPC_Variant* dst, const SOPC_Variant* src, const SOPC_NumericRange* range);
+/**
+ * \brief Writes \p src into the \p range of \p dst.
+ *        The caller must check \p range with ::SOPC_Variant_HasRange on \p dst, with fullRange = true.
+ *
+ * \param[in, out] dst  The variant modified in the \p range
+ * \param          src  The values to write. Its dimension lengths must be equal to the \p range lengths.
+ * \param          range The range of \p dst to write
+ *
+ * \return SOPC_STATUS_OK in case of success,
+ *         SOPC_STATUS_INVALID_PARAMETERS if \p src does not match \p range (built-in type, array type,
+ *         number of dimensions or lengths), in which case \p dst is not modified,
+ *         another error status otherwise (\p dst can be partially modified).
+ */
 SOPC_ReturnStatus SOPC_Variant_SetRange(SOPC_Variant* dst, const SOPC_Variant* src, const SOPC_NumericRange* range);
 
 // Raw copy of structure content without new allocation: destination variant content will not be freed on clear

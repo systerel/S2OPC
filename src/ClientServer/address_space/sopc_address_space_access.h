@@ -126,6 +126,7 @@ SOPC_StatusCode SOPC_AddressSpaceAccess_ReadValue(const SOPC_AddressSpaceAccess*
  *         - OpcUa_BadOutOfMemory: if an allocation failed during write operation
  *         - OpcUa_BadIndexRangeInvalid: if numeric range provided is invalid
  *         - OpcUa_BadIndexRangeNoData: if there is no data for the numeric range provided
+ *         - OpcUa_BadIndexRangeDataMismatch: if \p value does not match the numeric range provided
  *
  *
  * \warning No typechecking is implemented in this operation for now (value write will succeed),

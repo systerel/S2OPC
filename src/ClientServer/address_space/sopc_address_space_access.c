@@ -587,11 +587,23 @@ SOPC_StatusCode SOPC_AddressSpaceAccess_WriteValue(SOPC_AddressSpaceAccess* addS
         if (SOPC_STATUS_OK == status)
         {
             status = SOPC_Variant_Copy(&previousValue, currentValue);
+            returnCode = (SOPC_STATUS_OK == status ? SOPC_GoodGenericStatus : OpcUa_BadOutOfMemory);
             if (SOPC_STATUS_OK == status)
             {
                 status = SOPC_Variant_SetRange(currentValue, value, optNumRange);
+                if (SOPC_STATUS_INVALID_PARAMETERS == status)
+                {
+                    returnCode = OpcUa_BadIndexRangeDataMismatch;
+                }
+                else if (SOPC_STATUS_OUT_OF_MEMORY == status)
+                {
+                    returnCode = OpcUa_BadOutOfMemory;
+                }
+                else if (SOPC_STATUS_OK != status)
+                {
+                    returnCode = OpcUa_BadInternalError;
+                }
             }
-            returnCode = (SOPC_STATUS_OK == status ? SOPC_GoodGenericStatus : OpcUa_BadOutOfMemory);
         }
     }
 

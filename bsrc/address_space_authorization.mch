@@ -710,6 +710,7 @@ OPERATIONS
         CHOICE
             IF IsValid_VariantIndex(variant |-> index_range) = TRUE &
                 HasRange_VariantIndex(variant |-> index_range) = TRUE &
+                IsMatching_VariantIndex(a_Value(node) |-> variant |-> index_range) = TRUE &
                 IsSupportedLocales_Variant(variant |-> p_locales) = TRUE
             THEN
                 serviceStatusCode := e_sc_ok ||
@@ -726,6 +727,10 @@ OPERATIONS
             ELSIF HasRange_VariantIndex(variant |-> index_range) = FALSE
             THEN
                 serviceStatusCode := e_sc_bad_index_range_no_data ||
+                prev_dataValue := c_DataValue_indet
+            ELSIF IsMatching_VariantIndex(a_Value(node) |-> variant |-> index_range) = FALSE
+            THEN
+                serviceStatusCode := e_sc_bad_index_range_data_mismatch ||
                 prev_dataValue := c_DataValue_indet
             ELSE
                 serviceStatusCode := e_sc_bad_locale_not_supported ||

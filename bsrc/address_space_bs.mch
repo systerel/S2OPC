@@ -67,6 +67,7 @@ DEFINITIONS
         IsRangeDefined, /* <=> range string != NULL */
         IsValid_VariantIndex, /* Valid (or none) index range value for Variant */
         HasRange_VariantIndex, /* Valid index range but has no range in  Variant */
+        IsMatching_VariantIndex, /* TRUE if the written Variant matches the index range of the node Variant, or without index range */
 
         /* LocalizedText supported locales */
         IsSupportedLocales_Variant,
@@ -157,6 +158,7 @@ DEFINITIONS
         IsRangeDefined : t_IndexRange_i --> BOOL &
         IsValid_VariantIndex : t_Variant * t_IndexRange +-> BOOL &
         HasRange_VariantIndex  : t_Variant * t_IndexRange +-> BOOL &
+        IsMatching_VariantIndex : t_Variant * t_Variant * t_IndexRange +-> BOOL &
 
         IsSupportedLocales_Variant : t_Variant * t_LocaleIds --> BOOL &
 
@@ -739,6 +741,7 @@ OPERATIONS
         CHOICE
             IF IsValid_VariantIndex(variant |-> index_range) = TRUE &
                 HasRange_VariantIndex(variant |-> index_range) = TRUE &
+                IsMatching_VariantIndex(a_Value(node) |-> variant |-> index_range) = TRUE &
                 IsSupportedLocales_Variant(variant |-> p_locales) = TRUE
             THEN
                 serviceStatusCode := e_sc_ok ||
@@ -755,6 +758,10 @@ OPERATIONS
             ELSIF HasRange_VariantIndex(variant |-> index_range) = FALSE
             THEN
                 serviceStatusCode := e_sc_bad_index_range_no_data ||
+                prev_dataValue := c_DataValue_indet
+            ELSIF IsMatching_VariantIndex(a_Value(node) |-> variant |-> index_range) = FALSE
+            THEN
+                serviceStatusCode := e_sc_bad_index_range_data_mismatch ||
                 prev_dataValue := c_DataValue_indet
             ELSE
                 serviceStatusCode := e_sc_bad_locale_not_supported ||

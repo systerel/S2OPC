@@ -95,12 +95,14 @@ DEFINITIONS
     /* + Management of exceptional cases when typing a variable */
     or d_Type_IsVariableSubtype_NeedConv(dvNodeId, dvConcValueRank, varNodeId, varValueRank);
 
-    d_VariantIndex_HasRange_Valid(dVal, idxRange, locale) ==
+    d_VariantIndex_HasRange_Valid(nodeVal, dVal, idxRange, locale) ==
        ({FALSE |-> e_sc_bad_index_range_invalid,
           TRUE |-> {FALSE |-> e_sc_bad_index_range_no_data,
-                    TRUE |-> {FALSE |-> e_sc_bad_locale_not_supported,
-                              TRUE |-> e_sc_ok
-                             }(IsSupportedLocales_Variant(DataValue_Variant(dVal) |-> locale))
+                    TRUE |-> {FALSE |-> e_sc_bad_index_range_data_mismatch,
+                              TRUE |-> {FALSE |-> e_sc_bad_locale_not_supported,
+                                        TRUE |-> e_sc_ok
+                                       }(IsSupportedLocales_Variant(DataValue_Variant(dVal) |-> locale))
+                             }(IsMatching_VariantIndex(nodeVal |-> DataValue_Variant(dVal) |-> idxRange))
                    }(HasRange_VariantIndex(DataValue_Variant(dVal) |-> idxRange))
         }(IsValid_VariantIndex(DataValue_Variant(dVal) |-> idxRange)))
     ;
@@ -112,7 +114,7 @@ DEFINITIONS
                                TRUE |-> {FALSE |-> e_sc_bad_write_not_supported,
                                          TRUE  |-> {FALSE |-> e_sc_bad_not_writable,
                                                     TRUE |-> {FALSE |-> e_sc_bad_user_access_denied,
-                                                              TRUE |-> d_VariantIndex_HasRange_Valid(dVal, idxRange, locale)
+                                                              TRUE |-> d_VariantIndex_HasRange_Valid(a_Value(a_NodeId~(nid)), dVal, idxRange, locale)
                                                              }(bool(e_operation_type_write |-> nid |-> aid |-> user : s_AuthorizedOperations))
                                                    }(bool(a_NodeId~(nid) |-> DataValue_StatusCode(dVal) |-> DataValue_SourceTimestamp(dVal) |-> bypass_masks: s_access_write or local_service_treatment = TRUE))
                                         }(bool(DataValue_ServerTimestamp(dVal) = c_Timestamp_null or local_service_treatment = TRUE))

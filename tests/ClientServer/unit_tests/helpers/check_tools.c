@@ -5146,13 +5146,13 @@ START_TEST(test_ua_variant_set_range_matrix)
     SOPC_Variant* matrix = create_string_matrix_variant(
         (const char**[]){(const char*[]){"hello", "world"}, (const char*[]){"phone", "home"}}, (size_t[]){2, 2});
     SOPC_Variant* array = create_string_array_variant((const char*[]){"x", "y"}, 2);
-    ck_assert_uint_ne(SOPC_STATUS_OK, SOPC_Variant_SetRange(matrix, array, range));
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_SetRange(matrix, array, range));
     ck_assert_str_eq("hello", SOPC_String_GetRawCString(&matrix->Value.Matrix.Content.StringArr[0]));
     ck_assert_str_eq("phone", SOPC_String_GetRawCString(&matrix->Value.Matrix.Content.StringArr[2]));
     SOPC_Variant_Delete(array);
 
     array = create_string_array_variant((const char*[]){"hello", "world"}, 2);
-    ck_assert_uint_ne(SOPC_STATUS_OK, SOPC_Variant_SetRange(array, matrix, range));
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_SetRange(array, matrix, range));
     ck_assert_str_eq("hello", SOPC_String_GetRawCString(&array->Value.Array.Content.StringArr[0]));
     ck_assert_str_eq("world", SOPC_String_GetRawCString(&array->Value.Array.Content.StringArr[1]));
 

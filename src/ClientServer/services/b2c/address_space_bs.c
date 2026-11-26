@@ -1187,7 +1187,11 @@ static constants_statuscodes_bs__t_StatusCode_i set_value_indexed_helper(SOPC_Va
 
     status = SOPC_Variant_SetRange(node_value, new_value, range);
 
-    if (status != SOPC_STATUS_OK)
+    if (SOPC_STATUS_INVALID_PARAMETERS == status)
+    {
+        return constants_statuscodes_bs__e_sc_bad_index_range_data_mismatch;
+    }
+    else if (SOPC_STATUS_OK != status)
     {
         return util_return_status__C_to_status_code_B(status);
     }

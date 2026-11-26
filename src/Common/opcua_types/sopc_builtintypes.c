@@ -6639,7 +6639,7 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
 
     if (src->ArrayType != SOPC_VariantArrayType_Matrix || dst->ArrayType != SOPC_VariantArrayType_Matrix)
     {
-        return SOPC_STATUS_NOK;
+        return SOPC_STATUS_INVALID_PARAMETERS;
     }
 
     // The write reads a dimension length for each range dimension, so both matrices must have this number of dimensions

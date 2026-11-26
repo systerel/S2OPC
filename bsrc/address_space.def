@@ -118,6 +118,7 @@ DEFINITIONS
         IsRangeDefined,
         IsValid_VariantIndex,
         HasRange_VariantIndex,
+        IsMatching_VariantIndex,
 
         /* Local treament */
         local_service_treatment,
@@ -228,6 +229,7 @@ DEFINITIONS
         IsRangeDefined : t_IndexRange_i --> BOOL &
         IsValid_VariantIndex : t_Variant * t_IndexRange_i --> BOOL &
         HasRange_VariantIndex  : t_Variant * t_IndexRange_i --> BOOL &
+        IsMatching_VariantIndex : t_Variant * t_Variant * t_IndexRange_i --> BOOL &
 
         /* Local treatment */
         local_service_treatment : BOOL &
