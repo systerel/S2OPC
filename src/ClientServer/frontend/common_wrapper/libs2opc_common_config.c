@@ -60,6 +60,10 @@ typedef struct SOPC_Helper_Config
 
     // The client communication events handler
     SOPC_ComEvent_Fct* clientComEventCb;
+    // Number of client communication events handler calls in progress (access requires callbacksMutex)
+    uint32_t clientComEventCalls;
+    // Signaled when no client communication events handler call is in progress anymore
+    SOPC_Condition clientComEventCallsCond;
     // The server communication events handler
     SOPC_ComEvent_Fct* serverComEventCb;
 
@@ -191,6 +195,8 @@ void SOPC_Helper_ComEventCb(SOPC_App_Com_Event event, uint32_t IdOrStatus, void*
         if (NULL != sopc_helper_config.clientComEventCb)
         {
             clientComEventCb = sopc_helper_config.clientComEventCb;
+            // Count the call until its end so that SOPC_CommonHelper_SetClientComEvent(NULL) waits for it
+            sopc_helper_config.clientComEventCalls++;
         }
         else
         {
@@ -219,6 +225,14 @@ void SOPC_Helper_ComEventCb(SOPC_App_Com_Event event, uint32_t IdOrStatus, void*
     if (NULL != clientComEventCb)
     {
         clientComEventCb(event, IdOrStatus, param, helperContext);
+
+        SOPC_Mutex_Lock(&sopc_helper_config.callbacksMutex);
+        sopc_helper_config.clientComEventCalls--;
+        if (0 == sopc_helper_config.clientComEventCalls)
+        {
+            SOPC_Condition_SignalAll(&sopc_helper_config.clientComEventCallsCond);
+        }
+        SOPC_Mutex_Unlock(&sopc_helper_config.callbacksMutex);
     }
     else if (NULL != serverComEventCb)
     {
@@ -253,6 +267,8 @@ SOPC_ReturnStatus SOPC_CommonHelper_Initialize(const SOPC_Log_Configuration* opt
     else
     {
         SOPC_Mutex_Initialization(&sopc_helper_config.callbacksMutex);
+        SOPC_Condition_Init(&sopc_helper_config.clientComEventCallsCond);
+        sopc_helper_config.clientComEventCalls = 0;
         SOPC_Atomic_Int_Set(&sopc_helper_config.initialized, (int32_t) true);
     }
 
@@ -277,6 +293,7 @@ void SOPC_CommonHelper_Clear(void)
     SOPC_S2OPC_Config_Clear(&sopc_helper_config.config);
 
     SOPC_Toolkit_Clear();
+    SOPC_Condition_Clear(&sopc_helper_config.clientComEventCallsCond);
     SOPC_Mutex_Clear(&sopc_helper_config.callbacksMutex);
 }
 
@@ -293,6 +310,11 @@ SOPC_ReturnStatus SOPC_CommonHelper_SetClientComEvent(SOPC_ComEvent_Fct* clientC
     }
     SOPC_Mutex_Lock(&sopc_helper_config.callbacksMutex);
     sopc_helper_config.clientComEventCb = clientComEvtCb;
+    // If the handler is reset, wait for the end of the calls in progress so that no call occurs after the return
+    while (NULL == clientComEvtCb && sopc_helper_config.clientComEventCalls > 0)
+    {
+        SOPC_Mutex_UnlockAndWaitCond(&sopc_helper_config.clientComEventCallsCond, &sopc_helper_config.callbacksMutex);
+    }
     SOPC_Mutex_Unlock(&sopc_helper_config.callbacksMutex);
 
     return SOPC_STATUS_OK;

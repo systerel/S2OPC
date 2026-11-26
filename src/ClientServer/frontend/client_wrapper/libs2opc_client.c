@@ -66,6 +66,8 @@ struct SOPC_ClientConnection
     // Discovery requests sent and not yet taken by the response treatment (list of SOPC_StaMac_ReqCtx*).
     // Accessed under configMutex only: the list owns its entries, released on connection clear.
     SOPC_SLinkedList* discoveryReqCtxList;
+    // Next connection in the deferred free list (see SOPC_ClientHelper_Config::deferredFreeConnections)
+    SOPC_ClientConnection* nextDeferredFree;
 };
 
 /* The request context is used to manage
@@ -378,6 +380,8 @@ static void SOPC_ClientInternal_ConnectionStateCallback(SOPC_App_Com_Event event
         SOPC_ReturnStatus mutStatus = SOPC_Mutex_Lock(&sopc_client_helper_config.configMutex);
         SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
         bool unlockedMutex = false;
+        // A connection cleared during the event treatment (its free is deferred) is no longer notified
+        const bool connectionCleared = (cc != sopc_client_helper_config.secureConnections[cc->secureConnectionIdx]);
 
         SOPC_ReturnStatus statusMutex = SOPC_Mutex_Lock(&cc->syncConnMutex);
         SOPC_ASSERT(SOPC_STATUS_OK == statusMutex);
@@ -396,7 +400,7 @@ static void SOPC_ClientInternal_ConnectionStateCallback(SOPC_App_Com_Event event
         statusMutex = SOPC_Mutex_Unlock(&cc->syncConnMutex);
         SOPC_ASSERT(SOPC_STATUS_OK == statusMutex);
 
-        if (!isSyncConnDiscon)
+        if (!isSyncConnDiscon && !connectionCleared)
         {
             /* Unexpected connection event
                or asynchronous connection operation response (NOT IMPLEMENTED YET) */
@@ -414,7 +418,8 @@ static void SOPC_ClientInternal_ConnectionStateCallback(SOPC_App_Com_Event event
                 SOPC_ASSERT(false);
                 return;
             }
-            /* Copy the connection data under configMutex: a concurrent Disconnect may free cc once it is released */
+            /* Copy the connection data under configMutex because a concurrent Disconnect can clear cc
+             * once configMutex is released (the free of cc is deferred to the end of the event treatment) */
             const bool isDiscovery = cc->isDiscovery;
             SOPC_ClientConnectionEvent_Fct* connCb = cc->connCb;
             // Release mutex to avoid possible deadlock in user callback
@@ -450,6 +455,9 @@ void SOPC_ClientInternal_ToolkitEventCallback(SOPC_App_Com_Event event,
     SOPC_ReturnStatus mutStatus = SOPC_Mutex_Lock(&sopc_client_helper_config.configMutex);
     SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
     bool unlockedMutex = false;
+    /* Free the connections (and state machines) cleared during the treatment only at its end,
+     * because the treatment (user callbacks included) can still use them after configMutex is released */
+    sopc_client_helper_config.eventTreatmentInProgress = true;
 
     SOPC_StaMac_ReqCtx* staMacCtx = NULL;
     SOPC_ClientHelper_ReqCtx* serviceReqCtx = NULL;
@@ -571,7 +579,7 @@ void SOPC_ClientInternal_ToolkitEventCallback(SOPC_App_Com_Event event,
                 if (SOPC_StaMac_EventDispatcher(pSM, NULL, event, IdOrStatus, param, appContext) && NULL != cc)
                 {
                     // Post process the event in case of connection management events.
-                    // Note: this may wake Connect/Disconnect which can Clear/free the SM; do not touch pSM after.
+                    // Note: this can wake Connect/Disconnect, which can then clear the connection (deferred free).
                     SOPC_ClientInternal_ConnectionStateCallback(event, SOPC_StaMac_GetConnectionStatus(pSM), cc);
                 }
                 else if (NULL != cc && SOPC_StaMac_IsError(pSM))
@@ -591,11 +599,15 @@ void SOPC_ClientInternal_ToolkitEventCallback(SOPC_App_Com_Event event,
         }
     }
 
-    if (!unlockedMutex)
+    if (unlockedMutex)
     {
-        mutStatus = SOPC_Mutex_Unlock(&sopc_client_helper_config.configMutex);
+        mutStatus = SOPC_Mutex_Lock(&sopc_client_helper_config.configMutex);
         SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
     }
+    sopc_client_helper_config.eventTreatmentInProgress = false;
+    SOPC_ClientInternal_FreeDeferredConnections();
+    mutStatus = SOPC_Mutex_Unlock(&sopc_client_helper_config.configMutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
 }
 
 static SOPC_ReturnStatus SOPC_ClientHelperInternal_CreateClientConnection(
@@ -711,7 +723,8 @@ static void SOPC_ClientHelperInternal_ClearDiscoveryReqCtx(uint32_t id, uintptr_
     }
 }
 
-static void SOPC_ClientHelperInternal_ClearClientConnection(SOPC_ClientConnection* connection)
+// Frees a cleared connection. The caller must hold configMutex and no event treatment must be in progress.
+static void SOPC_ClientHelperInternal_FreeClientConnection(SOPC_ClientConnection* connection)
 {
     if (NULL != connection)
     {
@@ -734,16 +747,43 @@ static void SOPC_ClientHelperInternal_ClearClientConnection(SOPC_ClientConnectio
             SOPC_SLinkedList_Delete(connection->subscriptions);
             connection->subscriptions = NULL;
         }
+        SOPC_Free(connection);
+    }
+}
 
+void SOPC_ClientInternal_FreeDeferredConnections(void)
+{
+    while (NULL != sopc_client_helper_config.deferredFreeConnections)
+    {
+        SOPC_ClientConnection* connection = sopc_client_helper_config.deferredFreeConnections;
+        sopc_client_helper_config.deferredFreeConnections = connection->nextDeferredFree;
+        SOPC_ClientHelperInternal_FreeClientConnection(connection);
+    }
+}
+
+// Removes the connection from the configuration, then frees it now or at the end of the event treatment in progress.
+// The caller must hold configMutex.
+static void SOPC_ClientHelperInternal_ClearClientConnection(SOPC_ClientConnection* connection)
+{
+    if (NULL != connection)
+    {
         if (NULL != connection->discoveryReqCtxList)
         {
-            // Clear discovery requests
+            // Clear discovery requests (synchronous callers are released)
             SOPC_SLinkedList_Apply(connection->discoveryReqCtxList, SOPC_ClientHelperInternal_ClearDiscoveryReqCtx);
             SOPC_SLinkedList_Delete(connection->discoveryReqCtxList);
             connection->discoveryReqCtxList = NULL;
         }
         sopc_client_helper_config.secureConnections[connection->secureConnectionIdx] = NULL;
-        SOPC_Free(connection);
+        if (sopc_client_helper_config.eventTreatmentInProgress)
+        {
+            connection->nextDeferredFree = sopc_client_helper_config.deferredFreeConnections;
+            sopc_client_helper_config.deferredFreeConnections = connection;
+        }
+        else
+        {
+            SOPC_ClientHelperInternal_FreeClientConnection(connection);
+        }
     }
 }
 

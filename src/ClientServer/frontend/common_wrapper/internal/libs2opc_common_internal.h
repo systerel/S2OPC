@@ -64,6 +64,9 @@ SOPC_Looper* SOPC_Helper_CreateLooperForComponent(const char* threadName,
  *        (automatically done by ::SOPC_ClientHelper_Initialize)
  *
  * \note The callback definition and use is protected by a mutex
+ * \note When the callback is reset (NULL), this function waits for the end of the callback calls in progress,
+ *       so the callback is no longer called once this function returns.
+ *       In this case, the callback shall not call this function because of a deadlock.
  *
  * \param clientComEvtCb  The function callback for all client related events
  *

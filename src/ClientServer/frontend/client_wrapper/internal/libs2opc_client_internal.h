@@ -67,6 +67,13 @@ typedef struct SOPC_ClientHelper_Config
      * Their late response or failure event is ignored and frees them, otherwise the client clear frees them.
      * Access requires configMutex. */
     SOPC_SLinkedList* orphanReqCtxList;
+
+    /* True during a toolkit event treatment in the Application thread.
+     * The treatment can still use a connection cleared meanwhile, so the free of the connection is deferred
+     * to the end of the treatment (deferredFreeConnections list, linked through the connections).
+     * Access requires configMutex. */
+    bool eventTreatmentInProgress;
+    SOPC_ClientConnection* deferredFreeConnections;
 } SOPC_ClientHelper_Config;
 
 // The singleton configuration structure
@@ -79,6 +86,9 @@ void SOPC_ClientInternal_ToolkitEventCallback(SOPC_App_Com_Event event,
                                               uint32_t IdOrStatus,
                                               void* param,
                                               uintptr_t appContext);
+
+// Frees the cleared connections whose free was deferred. The caller must hold configMutex.
+void SOPC_ClientInternal_FreeDeferredConnections(void);
 
 // Finalize the SecureChannel configuration by parsing the necessary files
 SOPC_ReturnStatus SOPC_ClientConfigHelper_Finalize_SecureConnectionConfig(SOPC_Client_Config* cConfig,

@@ -56,6 +56,9 @@ SOPC_ReturnStatus SOPC_ClientConfigHelper_Initialize(void);
  *          configuration, connections and subscriptions after this call.
  *
  * \warning This function is not thread-safe, be sure not to call it in different threads simultaneously.
+ *
+ * \warning This function shall not be called from a client callback (connection event, service response, etc.)
+ *          because it waits for the end of the client callback in progress (deadlock).
  */
 void SOPC_ClientConfigHelper_Clear(void);
 

@@ -78,8 +78,7 @@ typedef enum
  * \warning No blocking operation shall be done in callback
  *
  * \param conn    Indicates the connection concerned by the event.
- *                It only identifies the connection: it may be freed by a concurrent ::SOPC_ClientHelper_Disconnect
- *                call on this connection, in which case it shall not be dereferenced nor used with the client API.
+ *                The callback is not called for a connection already disconnected when the event is treated.
  * \param event   The event that occurred on the connection
  * \param status  Indicates the return status of client connection
  */

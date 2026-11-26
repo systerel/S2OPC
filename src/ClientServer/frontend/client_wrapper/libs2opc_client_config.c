@@ -48,6 +48,9 @@ const SOPC_ClientHelper_Config sopc_client_helper_config_default = {
     .getUserNamePasswordCb = NULL,
 
     .orphanReqCtxList = NULL,
+
+    .eventTreatmentInProgress = false,
+    .deferredFreeConnections = NULL,
 };
 
 SOPC_ClientHelper_Config sopc_client_helper_config = {
@@ -173,7 +176,8 @@ void SOPC_ClientConfigHelper_Clear(void)
     mutStatus = SOPC_Mutex_Unlock(&sopc_client_helper_config.configMutex);
     SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
 
-    // Inhibition of client events (avoid possible lock attempt on config mutex by callbacks)
+    /* Inhibit the client events and wait for the end of the event treatment in progress,
+     * so that no callback locks configMutex or uses the cleared connections afterwards */
     SOPC_ReturnStatus status = SOPC_CommonHelper_SetClientComEvent(NULL);
     SOPC_ASSERT(SOPC_STATUS_OK == status);
 
@@ -185,7 +189,9 @@ void SOPC_ClientConfigHelper_Clear(void)
 
     SOPC_ClientConfig_Clear(&pConfig->clientConfig);
 
-    // Client events inhibited: late events of the orphan request contexts will not be treated
+    /* No event treatment is in progress and the client events are inhibited,
+     * so the deferred connections can be freed and no late event of an orphan request context will be treated */
+    SOPC_ClientInternal_FreeDeferredConnections();
     SOPC_SLinkedList_Apply(sopc_client_helper_config.orphanReqCtxList, SOPC_SLinkedList_EltGenericFree);
     SOPC_SLinkedList_Delete(sopc_client_helper_config.orphanReqCtxList);
     sopc_client_helper_config.orphanReqCtxList = NULL;

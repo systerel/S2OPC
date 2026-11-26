@@ -21,8 +21,12 @@
  *
  * \brief Client wrapper lifetime of the connection and request contexts against late or concurrent toolkit events.
  *
- * The test uses an embedded server and the client wrapper internal API: the client toolkit events are intercepted
- * (::SOPC_CommonHelper_SetClientComEvent) to hold a response back and inject it later as a failure event.
+ * The test uses an embedded server and the client wrapper internal API.
+ * The test intercepts the client toolkit events (::SOPC_CommonHelper_SetClientComEvent)
+ * to hold a response back and inject it later as a failure event.
+ * The test stops the server to trigger the connection callback (Disconnected event).
+ * During the callback, the main thread disconnects the connection,
+ * the callback disconnects it, or another thread clears the client.
  */
 
 #include <stdio.h>
@@ -53,6 +57,8 @@
 
 #define SLEEP_TIMEOUT_MS 50
 #define WAIT_TIMEOUT_MS 5000
+// Delay during which the client clear must remain blocked by the connection callback in progress
+#define CLEAR_BLOCKED_CHECK_MS 500
 
 #define TEST_PREFIX "<Test_Client_Conn_Lifetime"
 
@@ -66,19 +72,55 @@ static void* heldResponseContext = NULL;
 static int32_t asyncRespCount = 0;
 static int32_t asyncRespFailureCount = 0;
 
+// Action of the connection callback on the next Disconnected event
+typedef enum
+{
+    DISCONNECTED_ACTION_NONE = 0,
+    DISCONNECTED_ACTION_BLOCK_THEN_DISCONNECT, // waits for callbackRelease, then disconnects the connection
+    DISCONNECTED_ACTION_DISCONNECT,            // disconnects the connection
+} DisconnectedAction;
+
+#define CALLBACK_MAX_BLOCKING_MS 10000
+
+static int32_t disconnectedAction = DISCONNECTED_ACTION_NONE;
+static int32_t callbackBlocked = 0;
+static int32_t callbackRelease = 0;
+static int32_t callbackDone = 0;
+static int32_t callbackDisconnectStatus = SOPC_STATUS_NOK;
+
+static int32_t clientCleared = 0;
+static int32_t callbackDoneOnClear = 0;
+
 static void SOPC_ServerStoppedCallback(SOPC_ReturnStatus status)
 {
     SOPC_UNUSED_ARG(status);
     SOPC_Atomic_Int_Set(&serverStopped, 1);
 }
 
-static void SOPC_ClientConnectionEventCb(SOPC_ClientConnection* config,
+static void SOPC_ClientConnectionEventCb(SOPC_ClientConnection* conn,
                                          SOPC_ClientConnectionEvent event,
                                          SOPC_StatusCode status)
 {
-    SOPC_UNUSED_ARG(config);
-    SOPC_UNUSED_ARG(event);
     SOPC_UNUSED_ARG(status);
+    const int32_t action = SOPC_Atomic_Int_Get(&disconnectedAction);
+    if (SOPC_ClientConnectionEvent_Disconnected != event || DISCONNECTED_ACTION_NONE == action)
+    {
+        return;
+    }
+    SOPC_Atomic_Int_Set(&disconnectedAction, DISCONNECTED_ACTION_NONE);
+    if (DISCONNECTED_ACTION_BLOCK_THEN_DISCONNECT == action)
+    {
+        SOPC_Atomic_Int_Set(&callbackBlocked, 1);
+        for (uint32_t waitedMs = 0; 0 == SOPC_Atomic_Int_Get(&callbackRelease) && waitedMs < CALLBACK_MAX_BLOCKING_MS;
+             waitedMs += SLEEP_TIMEOUT_MS)
+        {
+            SOPC_Sleep(SLEEP_TIMEOUT_MS);
+        }
+    }
+    // The connection is still allocated during the callback, even if disconnected meanwhile
+    SOPC_ClientConnection* connCopy = conn;
+    SOPC_Atomic_Int_Set(&callbackDisconnectStatus, (int32_t) SOPC_ClientHelper_Disconnect(&connCopy));
+    SOPC_Atomic_Int_Set(&callbackDone, 1);
 }
 
 static void SOPC_ClientAsyncRespCb(SOPC_EncodeableType* type, const void* response, uintptr_t userContext)
@@ -137,6 +179,12 @@ static bool is_response_held(void* context)
 {
     SOPC_UNUSED_ARG(context);
     return NULL != SOPC_Atomic_Ptr_Get(&heldResponseContext);
+}
+
+// context is an int32_t* flag
+static bool is_flag_set(void* context)
+{
+    return 0 != SOPC_Atomic_Int_Get((int32_t*) context);
 }
 
 static void print_result(const char* description, SOPC_ReturnStatus status)
@@ -229,7 +277,7 @@ static SOPC_ReturnStatus send_async_read(SOPC_ClientConnection* connection)
 /* A request is pending in the state machine on disconnection because its response is held back,
  * so the disconnection completes the request with a failure.
  * The late failure event of the request must be ignored.
- * Before the fix, the disconnection freed the request context, so this late event caused a use after free. */
+ * Before the fix #1851, the disconnection freed the request context, so this late event caused a use after free. */
 static SOPC_ReturnStatus check_late_event_after_disconnection(SOPC_SecureConnection_Config* secureConnConfig)
 {
     SOPC_ClientConnection* connection = NULL;
@@ -275,6 +323,177 @@ static SOPC_ReturnStatus stop_server(void)
     return status;
 }
 
+static SOPC_ReturnStatus start_server(void)
+{
+    SOPC_Atomic_Int_Set(&serverStopped, 0);
+    return SOPC_ServerHelper_StartServer(SOPC_ServerStoppedCallback);
+}
+
+// Connects then requests the given action from the connection callback on the Disconnected event
+static SOPC_ReturnStatus connect_with_action(SOPC_SecureConnection_Config* secureConnConfig,
+                                             DisconnectedAction action,
+                                             SOPC_ClientConnection** connection)
+{
+    SOPC_Atomic_Int_Set(&callbackBlocked, 0);
+    SOPC_Atomic_Int_Set(&callbackRelease, 0);
+    SOPC_Atomic_Int_Set(&callbackDone, 0);
+    SOPC_Atomic_Int_Set(&callbackDisconnectStatus, SOPC_STATUS_NOK);
+    SOPC_ReturnStatus status = SOPC_ClientHelper_Connect(secureConnConfig, SOPC_ClientConnectionEventCb, connection);
+    if (SOPC_STATUS_OK == status)
+    {
+        SOPC_Atomic_Int_Set(&disconnectedAction, (int32_t) action);
+    }
+    return status;
+}
+
+/* The connection callback is blocked on the Disconnected event (server stopped)
+ * and meanwhile the main thread disconnects the connection.
+ * The disconnection succeeds without waiting because the connection is in error.
+ * Once released, the callback can still use the connection, so its disconnection fails with INVALID_STATE.
+ * Before the fix #1851, the main thread freed the connection, so the callback caused a use after free. */
+static SOPC_ReturnStatus check_disconnection_during_callback(SOPC_SecureConnection_Config* secureConnConfig)
+{
+    SOPC_ClientConnection* connection = NULL;
+    SOPC_ReturnStatus status =
+        connect_with_action(secureConnConfig, DISCONNECTED_ACTION_BLOCK_THEN_DISCONNECT, &connection);
+    if (SOPC_STATUS_OK == status)
+    {
+        status = SOPC_ServerHelper_StopServer();
+    }
+    if (SOPC_STATUS_OK == status && !wait_for(is_flag_set, &callbackBlocked))
+    {
+        status = SOPC_STATUS_TIMEOUT;
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = SOPC_ClientHelper_Disconnect(&connection);
+    }
+    SOPC_Atomic_Int_Set(&callbackRelease, 1);
+    if (SOPC_STATUS_OK == status)
+    {
+        status = wait_for(is_flag_set, &callbackDone) ? SOPC_STATUS_OK : SOPC_STATUS_TIMEOUT;
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = (SOPC_STATUS_INVALID_STATE == SOPC_Atomic_Int_Get(&callbackDisconnectStatus)) ? SOPC_STATUS_OK
+                                                                                               : SOPC_STATUS_NOK;
+    }
+    if (SOPC_STATUS_OK == status && !wait_for(is_server_stopped, NULL))
+    {
+        status = SOPC_STATUS_TIMEOUT;
+    }
+    print_result("disconnection during the connection callback", status);
+    if (SOPC_STATUS_OK == status)
+    {
+        status = start_server();
+    }
+    return status;
+}
+
+/* The connection callback disconnects the connection on the Disconnected event (server stopped).
+ * The disconnection succeeds without deadlock and the event treatment frees the connection at its end.
+ * A new connection with the same configuration succeeds once the server is restarted. */
+static SOPC_ReturnStatus check_disconnection_from_callback(SOPC_SecureConnection_Config* secureConnConfig)
+{
+    SOPC_ClientConnection* connection = NULL;
+    SOPC_ReturnStatus status = connect_with_action(secureConnConfig, DISCONNECTED_ACTION_DISCONNECT, &connection);
+    if (SOPC_STATUS_OK == status)
+    {
+        status = stop_server();
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = wait_for(is_flag_set, &callbackDone) ? SOPC_STATUS_OK : SOPC_STATUS_TIMEOUT;
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        // Disconnected by the callback
+        connection = NULL;
+        status = (SOPC_STATUS_OK == SOPC_Atomic_Int_Get(&callbackDisconnectStatus)) ? SOPC_STATUS_OK : SOPC_STATUS_NOK;
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = start_server();
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = SOPC_ClientHelper_Connect(secureConnConfig, SOPC_ClientConnectionEventCb, &connection);
+    }
+    if (NULL != connection)
+    {
+        SOPC_ReturnStatus discoStatus = SOPC_ClientHelper_Disconnect(&connection);
+        status = (SOPC_STATUS_OK == status) ? discoStatus : status;
+    }
+    print_result("disconnection from the connection callback", status);
+    return status;
+}
+
+static void* client_clear_thread(void* arg)
+{
+    SOPC_UNUSED_ARG(arg);
+    SOPC_ClientConfigHelper_Clear();
+    // The connection callback in progress must be done once the client clear returns
+    SOPC_Atomic_Int_Set(&callbackDoneOnClear, SOPC_Atomic_Int_Get(&callbackDone));
+    SOPC_Atomic_Int_Set(&clientCleared, 1);
+    return NULL;
+}
+
+/* The connection callback is blocked on the Disconnected event (server stopped)
+ * and meanwhile another thread clears the client.
+ * The clear waits for the end of the callback,
+ * so the callback can still use the connection and its disconnection fails with INVALID_STATE.
+ * Before the fix #1851, the clear freed the connection and the client configuration during the callback.
+ * This test is the last client test because it clears the client. */
+static SOPC_ReturnStatus check_client_clear_during_callback(SOPC_SecureConnection_Config* secureConnConfig)
+{
+    SOPC_ClientConnection* connection = NULL;
+    SOPC_Thread clearThread;
+    bool threadCreated = false;
+    SOPC_ReturnStatus status =
+        connect_with_action(secureConnConfig, DISCONNECTED_ACTION_BLOCK_THEN_DISCONNECT, &connection);
+    if (SOPC_STATUS_OK == status)
+    {
+        status = SOPC_ServerHelper_StopServer();
+    }
+    if (SOPC_STATUS_OK == status && !wait_for(is_flag_set, &callbackBlocked))
+    {
+        status = SOPC_STATUS_TIMEOUT;
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = SOPC_Thread_Create(&clearThread, client_clear_thread, NULL, "ClientClear");
+        threadCreated = (SOPC_STATUS_OK == status);
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        SOPC_Sleep(CLEAR_BLOCKED_CHECK_MS);
+        status = (0 == SOPC_Atomic_Int_Get(&clientCleared)) ? SOPC_STATUS_OK : SOPC_STATUS_NOK;
+    }
+    SOPC_Atomic_Int_Set(&callbackRelease, 1);
+    if (threadCreated)
+    {
+        SOPC_ReturnStatus joinStatus = SOPC_Thread_Join(&clearThread);
+        status = (SOPC_STATUS_OK == status) ? joinStatus : status;
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = (1 == SOPC_Atomic_Int_Get(&callbackDoneOnClear) &&
+                  SOPC_STATUS_INVALID_STATE == SOPC_Atomic_Int_Get(&callbackDisconnectStatus))
+                     ? SOPC_STATUS_OK
+                     : SOPC_STATUS_NOK;
+    }
+    if (SOPC_STATUS_OK == status && !wait_for(is_server_stopped, NULL))
+    {
+        status = SOPC_STATUS_TIMEOUT;
+    }
+    print_result("client clear during the connection callback", status);
+    if (SOPC_STATUS_OK == status)
+    {
+        status = start_server();
+    }
+    return status;
+}
+
 int main(int argc, char* argv[])
 {
     SOPC_UNUSED_ARG(argc);
@@ -305,15 +524,28 @@ int main(int argc, char* argv[])
     }
     if (SOPC_STATUS_OK == status)
     {
-        status = SOPC_ServerHelper_StartServer(SOPC_ServerStoppedCallback);
+        status = start_server();
     }
     if (SOPC_STATUS_OK == status)
     {
         status = check_late_event_after_disconnection(secureConnConfig);
     }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = check_disconnection_during_callback(secureConnConfig);
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = check_disconnection_from_callback(secureConnConfig);
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        status = check_client_clear_during_callback(secureConnConfig);
+    }
 
     SOPC_ReturnStatus stopStatus = stop_server();
 
+    // No effect if already cleared by the last test
     SOPC_ClientConfigHelper_Clear();
     SOPC_ServerConfigHelper_Clear();
     SOPC_CommonHelper_Clear();

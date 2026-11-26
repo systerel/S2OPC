@@ -2811,6 +2811,9 @@ class PyS2OPC_Client(PyS2OPC):
     def clear() -> None:
         """
         Clear the client configuration and clear/stop the toolkit if applicable.
+
+        Warning: this method shall not be called from a client callback (connection event, service response,
+        subscription notification) because it waits for the end of the client callback in progress (deadlock).
         """
         PyS2OPC_Client._dConfigHandler.clear()
         with nogil:
