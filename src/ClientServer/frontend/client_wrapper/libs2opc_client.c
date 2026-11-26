@@ -414,13 +414,16 @@ static void SOPC_ClientInternal_ConnectionStateCallback(SOPC_App_Com_Event event
                 SOPC_ASSERT(false);
                 return;
             }
+            /* Copy the connection data under configMutex: a concurrent Disconnect may free cc once it is released */
+            const bool isDiscovery = cc->isDiscovery;
+            SOPC_ClientConnectionEvent_Fct* connCb = cc->connCb;
             // Release mutex to avoid possible deadlock in user callback
             mutStatus = SOPC_Mutex_Unlock(&sopc_client_helper_config.configMutex);
             SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
             unlockedMutex = true;
-            if (!cc->isDiscovery) // inhibit discovery closed channel
+            if (!isDiscovery) // inhibit discovery closed channel
             {
-                cc->connCb(cc, connEvent, serviceStatus);
+                connCb(cc, connEvent, serviceStatus);
             }
         }
         if (!unlockedMutex)
