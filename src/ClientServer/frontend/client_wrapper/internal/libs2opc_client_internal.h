@@ -34,6 +34,7 @@
 #include "libs2opc_client.h"
 
 #include "sopc_mutexes.h"
+#include "sopc_singly_linked_list.h"
 #include "sopc_toolkit_config.h"
 #include "sopc_user_app_itf.h"
 
@@ -61,6 +62,11 @@ typedef struct SOPC_ClientHelper_Config
 
     SOPC_GetClientUserKeyPassword_Fct* getUserKeyPasswordCb;
     SOPC_GetClientUserNamePassword_Fct* getUserNamePasswordCb;
+
+    /* Request contexts (SOPC_StaMac_ReqCtx*) removed from their connection but still referenced by the toolkit.
+     * Their late response or failure event is ignored and frees them, otherwise the client clear frees them.
+     * Access requires configMutex. */
+    SOPC_SLinkedList* orphanReqCtxList;
 } SOPC_ClientHelper_Config;
 
 // The singleton configuration structure

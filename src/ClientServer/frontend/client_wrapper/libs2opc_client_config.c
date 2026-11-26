@@ -46,6 +46,8 @@ const SOPC_ClientHelper_Config sopc_client_helper_config_default = {
     .getUserKeyPasswordCb = NULL,
 
     .getUserNamePasswordCb = NULL,
+
+    .orphanReqCtxList = NULL,
 };
 
 SOPC_ClientHelper_Config sopc_client_helper_config = {
@@ -79,7 +81,13 @@ SOPC_ReturnStatus SOPC_ClientConfigHelper_Initialize(void)
     mutStatus = SOPC_Condition_Init(&sopc_client_helper_config.reverseEPsClosedCond);
     SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
 
-    SOPC_ReturnStatus status = SOPC_CommonHelper_SetClientComEvent(SOPC_ClientInternal_ToolkitEventCallback);
+    sopc_client_helper_config.orphanReqCtxList = SOPC_SLinkedList_Create(0);
+    SOPC_ReturnStatus status =
+        (NULL == sopc_client_helper_config.orphanReqCtxList) ? SOPC_STATUS_OUT_OF_MEMORY : SOPC_STATUS_OK;
+    if (SOPC_STATUS_OK == status)
+    {
+        status = SOPC_CommonHelper_SetClientComEvent(SOPC_ClientInternal_ToolkitEventCallback);
+    }
     SOPC_Atomic_Int_Set(&sopc_client_helper_config.initialized, (int32_t) true);
 
     if (SOPC_STATUS_OK != status)
@@ -176,6 +184,11 @@ void SOPC_ClientConfigHelper_Clear(void)
     SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
 
     SOPC_ClientConfig_Clear(&pConfig->clientConfig);
+
+    // Client events inhibited: late events of the orphan request contexts will not be treated
+    SOPC_SLinkedList_Apply(sopc_client_helper_config.orphanReqCtxList, SOPC_SLinkedList_EltGenericFree);
+    SOPC_SLinkedList_Delete(sopc_client_helper_config.orphanReqCtxList);
+    sopc_client_helper_config.orphanReqCtxList = NULL;
 
     mutStatus = SOPC_Mutex_Unlock(&sopc_client_helper_config.configMutex);
     SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);

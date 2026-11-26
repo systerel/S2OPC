@@ -462,11 +462,30 @@ void SOPC_ClientInternal_ToolkitEventCallback(SOPC_App_Com_Event event,
     case SE_RCV_DISCOVERY_RESPONSE:
     case SE_SND_REQUEST_FAILED:
         SOPC_ASSERT(0 != appContext);
+        // The request context is still allocated because only its event (or the client clear) frees it
         staMacCtx = (SOPC_StaMac_ReqCtx*) appContext;
-        if (SOPC_REQUEST_SCOPE_STATE_MACHINE != staMacCtx->requestScope)
+        if (staMacCtx->isOrphan)
         {
-            serviceReqCtx = (SOPC_ClientHelper_ReqCtx*) staMacCtx->appCtx;
-            cc = sopc_client_helper_config.secureConnections[serviceReqCtx->secureConnectionIdx];
+            /* Late event of a request removed from its connection (disconnection or clear).
+             * The application context is already completed, so only the request context remains to free.
+             * If the append failed, the request context is not in the orphan list. */
+            SOPC_UNUSED_RESULT(
+                SOPC_SLinkedList_RemoveFromValuePtr(sopc_client_helper_config.orphanReqCtxList, appContext));
+            SOPC_Logger_TraceDebug(SOPC_LOG_MODULE_CLIENTSERVER,
+                                   "ClientInternal_ToolkitEventCallback: event %d of a removed request ignored.",
+                                   event);
+            SOPC_Free((void*) appContext);
+            staMacCtx = NULL;
+            status = SOPC_STATUS_INVALID_STATE;
+        }
+        else
+        {
+            // Not an orphan, therefore a connection still owns the request context (state machine or discovery list)
+            if (SOPC_REQUEST_SCOPE_STATE_MACHINE != staMacCtx->requestScope)
+            {
+                serviceReqCtx = (SOPC_ClientHelper_ReqCtx*) staMacCtx->appCtx;
+                cc = sopc_client_helper_config.secureConnections[serviceReqCtx->secureConnectionIdx];
+            }
         }
         break;
     /* appCtx session related event context is connection index */
@@ -682,7 +701,14 @@ static void SOPC_ClientHelperInternal_ClearDiscoveryReqCtx(uint32_t id, uintptr_
             SOPC_ClientHelperInternal_GenReqCtx_ClearAndFree(genReqCtx);
         }
     }
-    SOPC_Free(reqCtx);
+    // Kept because the toolkit references the context until its late response or failure event (configMutex held)
+    reqCtx->isOrphan = true;
+    if (val != SOPC_SLinkedList_Append(sopc_client_helper_config.orphanReqCtxList, 0, val))
+    {
+        SOPC_Logger_TraceError(
+            SOPC_LOG_MODULE_CLIENTSERVER,
+            "ClientHelper: unable to keep a pending discovery request context, only freed by its late event");
+    }
 }
 
 static void SOPC_ClientHelperInternal_ClearClientConnection(SOPC_ClientConnection* connection)
@@ -691,7 +717,8 @@ static void SOPC_ClientHelperInternal_ClearClientConnection(SOPC_ClientConnectio
     {
         SOPC_ReturnStatus mutStatus;
 
-        SOPC_StaMac_Delete(&connection->stateMachine);
+        // The pending request contexts become orphans and are kept until their late event (configMutex held)
+        SOPC_StaMac_Delete(&connection->stateMachine, sopc_client_helper_config.orphanReqCtxList);
         if (SOPC_INVALID_COND != connection->syncCond)
         {
             mutStatus = SOPC_Condition_Clear(&connection->syncCond);
@@ -1178,7 +1205,8 @@ static SOPC_ReturnStatus SOPC_ClientHelperInternal_Disconnect(SOPC_ClientConnect
         SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
 
         if (NULL != pendingAppReqCtxList && NULL != pSc->stateMachine &&
-            SOPC_STATUS_OK != SOPC_StaMac_PopApplicativeRequests(pSc->stateMachine, pendingAppReqCtxList))
+            SOPC_STATUS_OK != SOPC_StaMac_PopApplicativeRequests(pSc->stateMachine, pendingAppReqCtxList,
+                                                                 sopc_client_helper_config.orphanReqCtxList))
         {
             SOPC_Logger_TraceError(SOPC_LOG_MODULE_CLIENTSERVER,
                                    "Disconnect: unable to complete all pending requests of connection %" PRIu16,

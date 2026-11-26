@@ -1151,6 +1151,20 @@ target_link_libraries(check_wrapper PRIVATE s2opc_clientserver Check::check)
 # Set timeout: server stopped at the end of the test anyway, 200s lifetime covers the wait expiry test.
 s2opc_client_validation_test(check_wrapper 200000)
 
+# Client wrapper connection and request contexts lifetime (embedded server, client wrapper internal API)
+add_executable(toolkit_test_client_conn_lifetime "validation_tests/client_wrapper/toolkit_test_client_conn_lifetime.c"
+  ${TEST_SERVER_ADDRESS_SPACE_C}
+  ${S2OPC_TEST_CLIENTSERVER_HELPER_SOURCES})
+add_dependencies(toolkit_test_client_conn_lifetime make-server-address-space)
+target_include_directories(toolkit_test_client_conn_lifetime PRIVATE
+                           ${S2OPC_TEST_CLIENTSERVER_HELPER_INCLUDES}
+                           "${S2OPC_ROOT_PATH}/src/ClientServer/frontend/client_wrapper/internal"
+                           "${S2OPC_ROOT_PATH}/src/ClientServer/frontend/common_wrapper/internal")
+target_link_libraries(toolkit_test_client_conn_lifetime PRIVATE s2opc_clientserver s2opc_clientserver-loader-embedded)
+target_compile_options(toolkit_test_client_conn_lifetime PRIVATE ${S2OPC_COMPILER_FLAGS})
+target_compile_definitions(toolkit_test_client_conn_lifetime PRIVATE ${S2OPC_DEFINITIONS})
+s2opc_unit_test(toolkit_test_client_conn_lifetime GENERATE_TAP)
+
 ## PyS2OPC library validation tests ##
 
 # The library is built by python. It may use the shared library but it must not be built with ASan.

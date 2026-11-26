@@ -130,6 +130,8 @@ typedef struct
     uintptr_t appCtx;                      /* Application context, chosen outside of the state machine */
     SOPC_StaMac_RequestScope requestScope; /* Whether the request is started by the state machine or the applicative */
     SOPC_StaMac_RequestType requestType;   /* the type of request */
+    bool isOrphan; /* True if removed from its connection but still referenced by the toolkit (set under configMutex).
+                      Then the late response or failure event is ignored and frees the context. */
 } SOPC_StaMac_ReqCtx;
 
 /* Machine lifecycle */
@@ -170,22 +172,34 @@ SOPC_ReturnStatus SOPC_StaMac_Create(uint32_t iscConfig,
 
 /**
  * \brief Deletes and deallocate the machine.
+ *
+ * \param ppSM               The state machine
+ * \param pendingReqCtxList  The list receiving the request contexts (::SOPC_StaMac_ReqCtx) still pending.
+ *                           The contexts are marked orphan and not freed because the toolkit still references them
+ *                           until their response or failure event.
+ *                           If a context cannot be appended, only this event frees the context.
+ *                           NULL is only allowed if no request was sent.
  */
-void SOPC_StaMac_Delete(SOPC_StaMac_Machine** ppSM);
+void SOPC_StaMac_Delete(SOPC_StaMac_Machine** ppSM, SOPC_SLinkedList* pendingReqCtxList);
 
 /**
- * \brief Removes the pending requests of scope ::SOPC_REQUEST_SCOPE_APPLICATION from the machine and appends their
- *        application contexts to \p appCtxList. The responses or failures received later for these requests are
- *        ignored by the machine.
+ * \brief Removes the pending requests of scope ::SOPC_REQUEST_SCOPE_APPLICATION from the machine, appends their
+ *        application contexts to \p appCtxList and their request contexts (::SOPC_StaMac_ReqCtx) to \p reqCtxList.
+ *        The request contexts are marked orphan and not freed because the toolkit still references them
+ *        until their response or failure event.
  *
  * \param pSM         The state machine
  * \param appCtxList  The list receiving the application contexts (values of the list)
+ * \param reqCtxList  The list receiving the request contexts (values of the list)
  *
  * \return SOPC_STATUS_OK in case of success, SOPC_STATUS_INVALID_PARAMETERS if a parameter is NULL,
- *         SOPC_STATUS_OUT_OF_MEMORY if a context could not be appended to \p appCtxList
- *         (the request is then kept in the machine).
+ *         SOPC_STATUS_OUT_OF_MEMORY if a context could not be appended to \p appCtxList or to \p reqCtxList.
+ *         For \p appCtxList, the request is then kept in the machine, or marked orphan if it cannot be kept.
+ *         For \p reqCtxList, only the late event then frees the request context.
  */
-SOPC_ReturnStatus SOPC_StaMac_PopApplicativeRequests(SOPC_StaMac_Machine* pSM, SOPC_SLinkedList* appCtxList);
+SOPC_ReturnStatus SOPC_StaMac_PopApplicativeRequests(SOPC_StaMac_Machine* pSM,
+                                                     SOPC_SLinkedList* appCtxList,
+                                                     SOPC_SLinkedList* reqCtxList);
 
 /**
  * \brief Creates a session asynchronously.

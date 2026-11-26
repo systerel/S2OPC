@@ -320,7 +320,8 @@ SOPC_ReturnStatus SOPC_StaMac_Create(uint32_t iscConfig,
     }
     else
     {
-        SOPC_StaMac_Delete(&pSM);
+        // No request sent yet
+        SOPC_StaMac_Delete(&pSM, NULL);
     }
 
     return status;
@@ -346,14 +347,34 @@ static void free_subscriptionCtx(uint32_t id, uintptr_t val)
     }
 }
 
-void SOPC_StaMac_Delete(SOPC_StaMac_Machine** ppSM)
+/* Marks a request context that the toolkit still references as orphan, so that its late event frees it.
+ * Appends the context to the list, so that the client clear frees it if no late event occurs.
+ * If the append fails, only the late event frees the context. */
+static bool orphan_req_ctx(SOPC_SLinkedList* reqCtxList, SOPC_StaMac_ReqCtx* reqCtx)
+{
+    reqCtx->isOrphan = true;
+    if (NULL == reqCtxList || (uintptr_t) reqCtx != SOPC_SLinkedList_Append(reqCtxList, 0, (uintptr_t) reqCtx))
+    {
+        SOPC_Logger_TraceError(SOPC_LOG_MODULE_CLIENTSERVER,
+                               "StaMac: unable to keep a pending request context, only freed by its late event");
+        return false;
+    }
+    return true;
+}
+
+void SOPC_StaMac_Delete(SOPC_StaMac_Machine** ppSM, SOPC_SLinkedList* pendingReqCtxList)
 {
     if (NULL != ppSM && NULL != *ppSM)
     {
         SOPC_StaMac_Machine* pSM = *ppSM;
         SOPC_ReturnStatus status = SOPC_Mutex_Lock(&pSM->mutex);
         SOPC_ASSERT(SOPC_STATUS_OK == status);
-        SOPC_SLinkedList_Apply(pSM->pListReqCtx, SOPC_SLinkedList_EltGenericFree);
+        SOPC_StaMac_ReqCtx* reqCtx = (SOPC_StaMac_ReqCtx*) SOPC_SLinkedList_PopHead(pSM->pListReqCtx);
+        while (NULL != reqCtx)
+        {
+            SOPC_UNUSED_RESULT(orphan_req_ctx(pendingReqCtxList, reqCtx));
+            reqCtx = (SOPC_StaMac_ReqCtx*) SOPC_SLinkedList_PopHead(pSM->pListReqCtx);
+        }
         SOPC_SLinkedList_Delete(pSM->pListReqCtx);
         pSM->pListReqCtx = NULL;
         SOPC_SLinkedList_Apply(pSM->pListSubscriptions, free_subscriptionCtx);
@@ -378,9 +399,11 @@ void SOPC_StaMac_Delete(SOPC_StaMac_Machine** ppSM)
     }
 }
 
-SOPC_ReturnStatus SOPC_StaMac_PopApplicativeRequests(SOPC_StaMac_Machine* pSM, SOPC_SLinkedList* appCtxList)
+SOPC_ReturnStatus SOPC_StaMac_PopApplicativeRequests(SOPC_StaMac_Machine* pSM,
+                                                     SOPC_SLinkedList* appCtxList,
+                                                     SOPC_SLinkedList* reqCtxList)
 {
-    if (NULL == pSM || NULL == appCtxList)
+    if (NULL == pSM || NULL == appCtxList || NULL == reqCtxList)
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
@@ -406,13 +429,18 @@ SOPC_ReturnStatus SOPC_StaMac_PopApplicativeRequests(SOPC_StaMac_Machine* pSM, S
         }
         if (moved)
         {
-            SOPC_Free(reqCtx);
+            // Not freed because the toolkit still references the context
+            if (!orphan_req_ctx(reqCtxList, reqCtx))
+            {
+                status = SOPC_STATUS_OUT_OF_MEMORY;
+            }
         }
         else if ((SOPC_StaMac_ReqCtx*) SOPC_SLinkedList_Append(pSM->pListReqCtx, 0, (uintptr_t) reqCtx) != reqCtx)
         {
-            // Keep the context allocated: a response received later can still be compared to it (see SendRequest)
+            // Orphan because the machine no longer references the context and can be deleted before its late event
             SOPC_Logger_TraceError(SOPC_LOG_MODULE_CLIENTSERVER,
                                    "StaMac: unable to keep a pending request context, its response will be ignored");
+            SOPC_UNUSED_RESULT(orphan_req_ctx(reqCtxList, reqCtx));
             status = SOPC_STATUS_OUT_OF_MEMORY;
         }
     }
@@ -615,6 +643,7 @@ SOPC_ReturnStatus SOPC_StaMac_SendRequest(SOPC_StaMac_Machine* pSM,
     pReqCtx->appCtx = appCtx;
     pReqCtx->requestScope = requestScope;
     pReqCtx->requestType = requestType;
+    pReqCtx->isOrphan = false;
     if ((SOPC_StaMac_ReqCtx*) SOPC_SLinkedList_Append(pSM->pListReqCtx, 0, (uintptr_t) pReqCtx) != pReqCtx)
     {
         status = SOPC_STATUS_NOK;
