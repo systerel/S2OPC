@@ -112,12 +112,14 @@ static void SOPC_LocalServiceDefaultWriteAddRespCallback(SOPC_EncodeableType* en
             printf("NodeId of added nodes: '%s', '%s'\n", nodeIdAddedStr1, nodeIdAddedStr2);
             SOPC_Free(nodeIdAddedStr1);
             SOPC_Free(nodeIdAddedStr2);
-            int32_t comparison1, comparison2 = -2;
-            SOPC_ASSERT(SOPC_STATUS_OK ==
-                        SOPC_NodeId_Compare(&addNodeResp->Results[0].AddedNodeId, &newObjNodeId, &comparison1));
-            SOPC_ASSERT(SOPC_STATUS_OK ==
-                        SOPC_NodeId_Compare(&addNodeResp->Results[1].AddedNodeId, &newMetNodeId, &comparison2));
-            test_results_set_service_result(0 == comparison1 && 0 == comparison2);
+            int32_t comparison1 = -2;
+            int32_t comparison2 = -2;
+            SOPC_ReturnStatus status1 =
+                SOPC_NodeId_Compare(&addNodeResp->Results[0].AddedNodeId, &newObjNodeId, &comparison1);
+            SOPC_ReturnStatus status2 =
+                SOPC_NodeId_Compare(&addNodeResp->Results[1].AddedNodeId, &newMetNodeId, &comparison2);
+            test_results_set_service_result(SOPC_STATUS_OK == status1 && SOPC_STATUS_OK == status2 &&
+                                            0 == comparison1 && 0 == comparison2);
         }
         else
         {

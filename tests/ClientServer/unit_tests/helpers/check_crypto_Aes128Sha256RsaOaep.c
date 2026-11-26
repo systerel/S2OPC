@@ -425,7 +425,8 @@ END_TEST
  */
 START_TEST(test_crypto_generate_nbytes_Aes128Sha256RsaOaep)
 {
-    SOPC_ExposedBuffer *pExpBuffer0, *pExpBuffer1;
+    SOPC_ExposedBuffer* pExpBuffer0 = NULL;
+    SOPC_ExposedBuffer* pExpBuffer1 = NULL;
 
     // It is random, so...
     ck_assert(SOPC_CryptoProvider_GenerateRandomBytes(crypto, 64, &pExpBuffer0) == SOPC_STATUS_OK);
@@ -445,7 +446,8 @@ END_TEST
 
 START_TEST(test_crypto_generate_nonce_Aes128Sha256RsaOaep)
 {
-    SOPC_SecretBuffer *pSecNonce0, *pSecNonce1;
+    SOPC_SecretBuffer* pSecNonce0 = NULL;
+    SOPC_SecretBuffer* pSecNonce1 = NULL;
     const SOPC_ExposedBuffer *pExpKey0, *pExpKey1;
 
     // It is random, so...
