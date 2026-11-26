@@ -5133,6 +5133,28 @@ START_TEST(test_ua_variant_set_range_matrix)
     // write strings out of the original array of strings
     test_ua_variant_set_range_array_helper((const char*[]){"this", "is", "a", "long", "sentence"}, 5,
                                            (const char*[]){"one", "two"}, 2, "4:5,0:2", NULL, 0);
+
+    // The write must reject a String[] source into a String matrix, and a String matrix source into a String[].
+    // SOPC_Variant_SetRange rejects both writes because the source and destination array types differ.
+    // The range selects the first element of each matrix row, so the test checks the elements 0 and 2.
+    SOPC_NumericRange* range = NULL;
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_NumericRange_Parse("0:1,0", &range));
+    SOPC_Variant* matrix = create_string_matrix_variant(
+        (const char**[]){(const char*[]){"hello", "world"}, (const char*[]){"phone", "home"}}, (size_t[]){2, 2});
+    SOPC_Variant* array = create_string_array_variant((const char*[]){"x", "y"}, 2);
+    ck_assert_uint_ne(SOPC_STATUS_OK, SOPC_Variant_SetRange(matrix, array, range));
+    ck_assert_str_eq("hello", SOPC_String_GetRawCString(&matrix->Value.Matrix.Content.StringArr[0]));
+    ck_assert_str_eq("phone", SOPC_String_GetRawCString(&matrix->Value.Matrix.Content.StringArr[2]));
+    SOPC_Variant_Delete(array);
+
+    array = create_string_array_variant((const char*[]){"hello", "world"}, 2);
+    ck_assert_uint_ne(SOPC_STATUS_OK, SOPC_Variant_SetRange(array, matrix, range));
+    ck_assert_str_eq("hello", SOPC_String_GetRawCString(&array->Value.Array.Content.StringArr[0]));
+    ck_assert_str_eq("world", SOPC_String_GetRawCString(&array->Value.Array.Content.StringArr[1]));
+
+    SOPC_Variant_Delete(array);
+    SOPC_Variant_Delete(matrix);
+    SOPC_NumericRange_Delete(range);
 }
 END_TEST
 

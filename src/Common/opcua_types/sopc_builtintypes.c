@@ -6614,7 +6614,8 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
 
-    if (src->ArrayType == SOPC_VariantArrayType_Array && 2 == numRanges->n_dimensions)
+    // The destination type selects the range interpretation, so the write uses the one checked by has_range_matrix
+    if (SOPC_VariantArrayType_Array == dst->ArrayType && 2 == numRanges->n_dimensions)
     {
         return set_range_matrix_on_string_array(dst, src, numRanges);
     }
