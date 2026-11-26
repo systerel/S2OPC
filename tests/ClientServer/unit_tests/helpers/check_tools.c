@@ -5133,6 +5133,10 @@ START_TEST(test_ua_variant_set_range_matrix)
     // write strings out of the original array of strings
     test_ua_variant_set_range_array_helper((const char*[]){"this", "is", "a", "long", "sentence"}, 5,
                                            (const char*[]){"one", "two"}, 2, "4:5,0:2", NULL, 0);
+    // "one" matches the 3 selected bytes of "long", but "tw" does not, so the write must not modify any string.
+    // The write must check all the strings first, because otherwise it changes "long" into "lone" before the error.
+    test_ua_variant_set_range_array_helper((const char*[]){"this", "is", "a", "long", "sentence"}, 5,
+                                           (const char*[]){"one", "tw"}, 2, "3:4,1:3", NULL, 0);
 
     // The write must reject a String[] source into a String matrix, and a String matrix source into a String[].
     // SOPC_Variant_SetRange rejects both writes because the source and destination array types differ.

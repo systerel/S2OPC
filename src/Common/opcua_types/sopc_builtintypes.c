@@ -6434,24 +6434,33 @@ SOPC_ReturnStatus SOPC_Variant_GetRange(SOPC_Variant* dst, const SOPC_Variant* s
     }
 }
 
+// Returns true if src contains exactly the bytes of the range and if dst contains the whole range
+static bool is_valid_set_range_string(const SOPC_String* const dst,
+                                      const SOPC_String* const src,
+                                      const SOPC_Dimension* const dimension)
+{
+    SOPC_ASSERT(dimension->end >= dimension->start);
+    return ((uint32_t) src->Length) == (dimension->end - dimension->start + 1) &&
+           is_array_valid_range(dst->Length, dimension, true);
+}
+
+// Precondition: is_valid_set_range_string(dst, src, dimension)
+static void copy_range_string(SOPC_String* const dst,
+                              const SOPC_String* const src,
+                              const SOPC_Dimension* const dimension)
+{
+    const size_t range_len = (size_t)(dimension->end - dimension->start + 1);
+    memcpy(dst->Data + ((size_t) dimension->start), src->Data, range_len * sizeof(SOPC_Byte));
+}
+
 static SOPC_ReturnStatus set_range_string(SOPC_String* dst, const SOPC_String* src, const SOPC_Dimension* dimension)
 {
-    const uint32_t start = dimension->start;
-    const uint32_t end = dimension->end;
-    SOPC_ASSERT(end >= start);
-
-    if (((uint32_t) src->Length) != (end - start + 1))
+    if (!is_valid_set_range_string(dst, src, dimension))
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
 
-    if (!is_array_valid_range(dst->Length, dimension, true))
-    {
-        return SOPC_STATUS_INVALID_PARAMETERS;
-    }
-
-    const size_t range_len = (size_t)(end - start + 1);
-    memcpy(dst->Data + ((size_t) start), src->Data, range_len * sizeof(SOPC_Byte));
+    copy_range_string(dst, src, dimension);
 
     return SOPC_STATUS_OK;
 }
@@ -6589,13 +6598,21 @@ static SOPC_ReturnStatus set_range_matrix_on_string_array(SOPC_Variant* dst,
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
 
-    SOPC_ReturnStatus status = SOPC_STATUS_OK;
-    for (uint32_t i = 0; i < nbStrings && SOPC_STATUS_OK == status; i++)
+    // Check all the strings before modifying any of them to avoid a partial write
+    for (uint32_t i = 0; i < nbStrings; i++)
     {
-        status = set_range_string(&dstStrings[stringsDim->start + i], &srcStrings[i], bytesDim);
+        if (!is_valid_set_range_string(&dstStrings[stringsDim->start + i], &srcStrings[i], bytesDim))
+        {
+            return SOPC_STATUS_INVALID_PARAMETERS;
+        }
     }
 
-    return status;
+    for (uint32_t i = 0; i < nbStrings; i++)
+    {
+        copy_range_string(&dstStrings[stringsDim->start + i], &srcStrings[i], bytesDim);
+    }
+
+    return SOPC_STATUS_OK;
 }
 
 static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
