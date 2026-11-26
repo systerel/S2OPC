@@ -6642,6 +6642,7 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
         return SOPC_STATUS_NOK;
     }
 
+    // The write reads a dimension length for each range dimension, so both matrices must have this number of dimensions
     if (src->Value.Matrix.Dimensions != (int32_t) numRanges->n_dimensions ||
         dst->Value.Matrix.Dimensions != (int32_t) numRanges->n_dimensions ||
         NULL == src->Value.Matrix.ArrayDimensions || NULL == dst->Value.Matrix.ArrayDimensions)

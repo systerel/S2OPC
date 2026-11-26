@@ -5157,6 +5157,27 @@ START_TEST(test_ua_variant_set_range_matrix)
     ck_assert_str_eq("world", SOPC_String_GetRawCString(&array->Value.Array.Content.StringArr[1]));
 
     SOPC_Variant_Delete(array);
+
+    // The source matrix has fewer dimensions than the range, so the write must reject it.
+    // The decoder accepts this 1-dimension matrix, but create_string_matrix_variant cannot build it.
+    // Without the check, the write reads the second source dimension length out of ArrayDimensions.
+    SOPC_Variant* matrix1D = SOPC_Variant_Create();
+    ck_assert_ptr_nonnull(matrix1D);
+    matrix1D->ArrayType = SOPC_VariantArrayType_Matrix;
+    matrix1D->BuiltInTypeId = SOPC_String_Id;
+    matrix1D->Value.Matrix.Dimensions = 1;
+    matrix1D->Value.Matrix.ArrayDimensions = SOPC_Calloc(1, sizeof(int32_t));
+    ck_assert_ptr_nonnull(matrix1D->Value.Matrix.ArrayDimensions);
+    matrix1D->Value.Matrix.ArrayDimensions[0] = 2;
+    matrix1D->Value.Matrix.Content.StringArr = SOPC_Calloc(2, sizeof(SOPC_String));
+    ck_assert_ptr_nonnull(matrix1D->Value.Matrix.Content.StringArr);
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_String_CopyFromCString(&matrix1D->Value.Matrix.Content.StringArr[0], "x"));
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_String_CopyFromCString(&matrix1D->Value.Matrix.Content.StringArr[1], "y"));
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_SetRange(matrix, matrix1D, range));
+    ck_assert_str_eq("hello", SOPC_String_GetRawCString(&matrix->Value.Matrix.Content.StringArr[0]));
+    ck_assert_str_eq("phone", SOPC_String_GetRawCString(&matrix->Value.Matrix.Content.StringArr[2]));
+    SOPC_Variant_Delete(matrix1D);
+
     SOPC_Variant_Delete(matrix);
     SOPC_NumericRange_Delete(range);
 }
