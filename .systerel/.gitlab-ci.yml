@@ -611,7 +611,7 @@ test-build-from-install:
 # Test check belongs to the test part, however it does not depend on linux build.
 test-check:
   <<: *test_linux
-  image: docker.aix.systerel.fr/c838/check@sha256:c3a99ad388043fa77a33d93bb61be11969511af6ced23929c16527eb6046e444 # digest of check:2.0
+  image: docker.aix.systerel.fr/c838/check@sha256:8d0d0620b32d496fa709ff5a6db505a4a19544b5baf88d234d2026aecac6ca69 # digest of check:2.1
   needs: []
   script:
     - ./.check-code.sh
@@ -622,7 +622,7 @@ test-check:
     - './.generate-embedded-files.sh'
     - './.verify-no-git-changes.sh'
   variables:
-      DOCKER_DIGEST: 'sha256:c3a99ad388043fa77a33d93bb61be11969511af6ced23929c16527eb6046e444'
+      DOCKER_DIGEST: 'sha256:8d0d0620b32d496fa709ff5a6db505a4a19544b5baf88d234d2026aecac6ca69'
   artifacts:
     name: 'test-check-results-${CI_COMMIT_REF_SLUG}_${CI_COMMIT_SHA}_job${CI_JOB_ID}'
     paths:
