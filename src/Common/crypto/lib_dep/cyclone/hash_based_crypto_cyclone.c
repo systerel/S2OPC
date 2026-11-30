@@ -29,12 +29,13 @@
 #include "sopc_hash_based_crypto_lib_itf.h"
 #include "sopc_mem_alloc.h"
 
+#include "crypto_version_cyclone.h"
+
 #include "hash/sha256.h"
 #include "kdf/pbkdf.h"
 
 /* CycloneCRYPTO >= 2.6.6 renames the HMAC based pbkdf2() function into pbkdf2Hmac() */
-#define SOPC_CYCLONE_PBKDF2_HMAC_API \
-    ((CYCLONE_CRYPTO_MAJOR_VERSION * 10000 + CYCLONE_CRYPTO_MINOR_VERSION * 100 + CYCLONE_CRYPTO_REV_NUMBER) >= 20606)
+#define SOPC_CYCLONE_PBKDF2_HMAC_API (SOPC_CYCLONE_CRYPTO_VERSION >= SOPC_CYCLONE_VERSION(2, 6, 6))
 
 SOPC_ReturnStatus HashBasedCrypto_DeriveSecret_PBKDF2_HMAC_SHA256(const SOPC_ExposedBuffer* pSecret,
                                                                   uint32_t lenSecret,

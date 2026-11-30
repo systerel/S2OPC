@@ -35,6 +35,7 @@
 
 #include "crypto_functions_cyclone.h"
 #include "crypto_provider_cyclone.h"
+#include "crypto_version_cyclone.h"
 #include "key_manager_cyclone.h"
 
 // CycloneCRYPTO internal includes
@@ -46,8 +47,7 @@
 #include "mac/hmac.h"
 
 /* CycloneCRYPTO >= 2.6.6 adds the MGF1 hash parameter to RSA OAEP/PSS functions and the label length to OAEP ones */
-#define SOPC_CYCLONE_RSA_MGF_HASH_API \
-    ((CYCLONE_CRYPTO_MAJOR_VERSION * 10000 + CYCLONE_CRYPTO_MINOR_VERSION * 100 + CYCLONE_CRYPTO_REV_NUMBER) >= 20606)
+#define SOPC_CYCLONE_RSA_MGF_HASH_API (SOPC_CYCLONE_CRYPTO_VERSION >= SOPC_CYCLONE_VERSION(2, 6, 6))
 
 static error_t CyclonePrngRead(void* context, uint8_t* output, size_t length)
 {

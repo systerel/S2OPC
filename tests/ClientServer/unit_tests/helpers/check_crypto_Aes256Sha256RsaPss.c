@@ -449,7 +449,8 @@ START_TEST(test_crypto_generate_nonce_Aes256Sha256RsaPss)
 {
     SOPC_SecretBuffer* pSecNonce0 = NULL;
     SOPC_SecretBuffer* pSecNonce1 = NULL;
-    const SOPC_ExposedBuffer *pExpKey0, *pExpKey1;
+    const SOPC_ExposedBuffer* pExpKey0 = NULL;
+    const SOPC_ExposedBuffer* pExpKey1 = NULL;
 
     // It is random, so...
     ck_assert(SOPC_CryptoProvider_GenerateSecureChannelNonce(crypto, &pSecNonce0) == SOPC_STATUS_OK);
