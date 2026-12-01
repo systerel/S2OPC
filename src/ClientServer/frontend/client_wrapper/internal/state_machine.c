@@ -158,6 +158,7 @@ static void LockedStaMac_ProcessMsg_CreateSubscriptionResponse(SOPC_StaMac_Machi
                                                                uint32_t arg,
                                                                void* pParam,
                                                                uintptr_t appCtx);
+static void LockedStaMac_RemoveSubscription(SOPC_StaMac_Machine* pSM, uint32_t subscriptionId);
 static void LockedStaMac_FinalizeCreateMonItResponseError(SOPC_StaMac_Machine* pSM,
                                                           OpcUa_CreateMonitoredItemsResponse* pMonItResp,
                                                           SOPC_CreateMonitoredItems_Ctx* MIappCtx);
@@ -717,28 +718,6 @@ SOPC_ReturnStatus SOPC_StaMac_NewCreateSubscription(SOPC_StaMac_Machine* pSM,
     return status;
 }
 
-uintptr_t SOPC_StaMac_GetSubscriptionCtx(SOPC_StaMac_Machine* pSM, uint32_t subscriptionId)
-{
-    uintptr_t result = 0;
-    SOPC_ReturnStatus mutStatus = SOPC_Mutex_Lock(&pSM->mutex);
-    SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
-    const subscriptionCtx* subCtx =
-        (subscriptionCtx*) SOPC_SLinkedList_FindFromId(pSM->pListSubscriptions, subscriptionId);
-    if (NULL != subCtx)
-    {
-        result = subCtx->subscriptionAppCtx;
-    }
-    else
-    {
-        SOPC_Logger_TraceError(SOPC_LOG_MODULE_CLIENTSERVER,
-                               "Subscription with SubscriptionId %" PRIu32 "could not be found in configuration.",
-                               subscriptionId);
-    }
-    mutStatus = SOPC_Mutex_Unlock(&pSM->mutex);
-    SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
-    return result;
-}
-
 SOPC_ReturnStatus SOPC_StaMac_GetSubscriptionRevisedParams(SOPC_StaMac_Machine* pSM,
                                                            uint32_t subscriptionId,
                                                            double* revisedPublishingInterval,
@@ -1274,6 +1253,24 @@ bool SOPC_StaMac_HasSubscriptionId(SOPC_StaMac_Machine* pSM, uint32_t subscripti
     SOPC_ASSERT(SOPC_STATUS_OK == status);
 
     return (NULL != subCtx ? true : false);
+}
+
+bool SOPC_StaMac_HasSubscription(SOPC_StaMac_Machine* pSM, uint32_t subscriptionId, uintptr_t subscriptionAppCtx)
+{
+    if (NULL == pSM)
+    {
+        return false;
+    }
+
+    SOPC_ReturnStatus status = SOPC_Mutex_Lock(&pSM->mutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == status);
+    const subscriptionCtx* subCtx =
+        (subscriptionCtx*) SOPC_SLinkedList_FindFromId(pSM->pListSubscriptions, subscriptionId);
+    bool result = (NULL != subCtx && subscriptionAppCtx == subCtx->subscriptionAppCtx);
+    status = SOPC_Mutex_Unlock(&pSM->mutex);
+    SOPC_ASSERT(SOPC_STATUS_OK == status);
+
+    return result;
 }
 
 bool SOPC_StaMac_HasAnySubscription(SOPC_StaMac_Machine* pSM)
@@ -2291,6 +2288,16 @@ static void LockedStaMac_ProcessMsg_CreateSubscriptionResponse(SOPC_StaMac_Machi
         {
             SOPC_Logger_TraceInfo(SOPC_LOG_MODULE_CLIENTSERVER, "Subscription %" PRIu32 " created.",
                                   resp->SubscriptionId);
+            /* The server reuses only the id of a subscription it closed (e.g. lifetime expired),
+             * so the subscription with the same id is stale and is removed to keep the ids unique. */
+            if (0 != SOPC_SLinkedList_FindFromId(pSM->pListSubscriptions, resp->SubscriptionId))
+            {
+                SOPC_Logger_TraceWarning(SOPC_LOG_MODULE_CLIENTSERVER,
+                                         "Subscription %" PRIu32
+                                         " id reused by the server: previous subscription closed by the server",
+                                         resp->SubscriptionId);
+                LockedStaMac_RemoveSubscription(pSM, resp->SubscriptionId);
+            }
             // Add the sub to the state machine
             SOPC_SLinkedList_Append(pSM->pListSubscriptions, resp->SubscriptionId, (uintptr_t) subCtx);
             pSM->latestSubscriptionId = resp->SubscriptionId;

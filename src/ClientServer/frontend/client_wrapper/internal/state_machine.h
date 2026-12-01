@@ -265,11 +265,6 @@ SOPC_ReturnStatus SOPC_StaMac_NewCreateSubscription(SOPC_StaMac_Machine* pSM,
                                                     uintptr_t userAppContext);
 
 /**
- * \brief return the context provided in ::SOPC_StaMac_NewCreateSubscription
- */
-uintptr_t SOPC_StaMac_GetSubscriptionCtx(SOPC_StaMac_Machine* pSM, uint32_t subscriptionId);
-
-/**
  * \brief Retrieve the subscription parameters revised by the server (for non-NULL params only)
  */
 SOPC_ReturnStatus SOPC_StaMac_GetSubscriptionRevisedParams(SOPC_StaMac_Machine* pSM,
@@ -430,6 +425,13 @@ uint32_t SOPC_StaMac_GetLatestSubscriptionId(SOPC_StaMac_Machine* pSM);
  * \brief Returns true if the machine has an active subscription with id subscriptionId, false otherwise.
  */
 bool SOPC_StaMac_HasSubscriptionId(SOPC_StaMac_Machine* pSM, uint32_t subscriptionId);
+
+/**
+ * \brief Returns true if the machine has an active subscription with id subscriptionId
+ *        and the context provided in ::SOPC_StaMac_NewCreateSubscription, false otherwise.
+ *        The server can reuse the id of a subscription it closed, so the context identifies the subscription.
+ */
+bool SOPC_StaMac_HasSubscription(SOPC_StaMac_Machine* pSM, uint32_t subscriptionId, uintptr_t subscriptionAppCtx);
 
 /**
  * \brief Returns true if the machine has at least one active subscription, false otherwise.

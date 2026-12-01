@@ -1586,7 +1586,17 @@ struct SOPC_ClientHelper_Subscription
     uintptr_t userParam;
 
     SOPC_ClientSubscriptionNotification_Fct* subNotifCb;
+    /* Context provided to the state machine: it identifies the subscription because the server can reuse the id
+     * of a subscription it closed. It is owned by this instance and freed on its deletion. */
+    SOPC_ClientHelper_ReqCtx* reqCtx;
 };
+
+// Returns true if the subscription still exists in the state machine (not closed by the server).
+static bool SOPC_ClientHelperInternal_HasSubscription(const SOPC_ClientHelper_Subscription* subscription)
+{
+    return SOPC_StaMac_HasSubscription(subscription->secureConnection->stateMachine, subscription->subscriptionId,
+                                       (uintptr_t) subscription->reqCtx);
+}
 
 static void SOPC_StaMacNotification_Cbk(uintptr_t subscriptionAppCtx,
                                         SOPC_StatusCode status,
@@ -1699,6 +1709,7 @@ SOPC_ClientHelper_Subscription* SOPC_ClientHelper_CreateSubscription(
                 subInstance->secureConnection = secureConnection;
                 subInstance->subscriptionId = SOPC_StaMac_GetLatestSubscriptionId(pSM);
                 subInstance->userParam = userParam;
+                subInstance->reqCtx = reqCtx;
             }
             else if (count * CONNECTION_TIMEOUT_MS_STEP >= SOPC_REQUEST_TIMEOUT_MS)
             {
@@ -1801,8 +1812,12 @@ SOPC_ReturnStatus SOPC_ClientHelper_Subscription_GetRevisedParameters(SOPC_Clien
     SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
 
     SOPC_StaMac_Machine* pSM = subscription->secureConnection->stateMachine;
-    SOPC_ReturnStatus status = SOPC_StaMac_GetSubscriptionRevisedParams(
-        pSM, subscription->subscriptionId, revisedPublishingInterval, revisedLifetimeCount, revisedMaxKeepAliveCount);
+    SOPC_ReturnStatus status = SOPC_STATUS_INVALID_STATE;
+    if (SOPC_ClientHelperInternal_HasSubscription(subscription))
+    {
+        status = SOPC_StaMac_GetSubscriptionRevisedParams(pSM, subscription->subscriptionId, revisedPublishingInterval,
+                                                          revisedLifetimeCount, revisedMaxKeepAliveCount);
+    }
     mutStatus = SOPC_Mutex_Unlock(&sopc_client_helper_config.configMutex);
     SOPC_ASSERT(SOPC_STATUS_OK == mutStatus);
 
@@ -1902,6 +1917,10 @@ SOPC_ReturnStatus SOPC_ClientHelper_Subscription_CreateMonitoredItems(
 
         if (subscription->secureConnection !=
             sopc_client_helper_config.secureConnections[subscription->secureConnection->secureConnectionIdx])
+        {
+            status = SOPC_STATUS_INVALID_STATE;
+        }
+        else if (!SOPC_ClientHelperInternal_HasSubscription(subscription))
         {
             status = SOPC_STATUS_INVALID_STATE;
         }
@@ -2008,6 +2027,10 @@ SOPC_ReturnStatus SOPC_ClientHelper_Subscription_DeleteMonitoredItems(
         {
             status = SOPC_STATUS_INVALID_STATE;
         }
+        else if (!SOPC_ClientHelperInternal_HasSubscription(subscription))
+        {
+            status = SOPC_STATUS_INVALID_STATE;
+        }
 
         if (SOPC_STATUS_OK == status)
         {
@@ -2106,12 +2129,10 @@ SOPC_ReturnStatus SOPC_ClientHelper_DeleteSubscription(SOPC_ClientHelper_Subscri
 
     SOPC_StaMac_Machine* pSM = subscription->secureConnection->stateMachine;
 
-    SOPC_ClientHelper_ReqCtx* reqCtx = NULL;
     if (SOPC_STATUS_OK == status)
     {
-        if (SOPC_StaMac_HasSubscriptionId(pSM, subscription->subscriptionId))
+        if (SOPC_ClientHelperInternal_HasSubscription(subscription))
         {
-            reqCtx = (SOPC_ClientHelper_ReqCtx*) SOPC_StaMac_GetSubscriptionCtx(pSM, subscription->subscriptionId);
             status = SOPC_StaMac_DeleteSubscription(pSM, subscription->subscriptionId);
         }
         else
@@ -2124,7 +2145,7 @@ SOPC_ReturnStatus SOPC_ClientHelper_DeleteSubscription(SOPC_ClientHelper_Subscri
     if (SOPC_STATUS_OK == status)
     {
         int count = 0;
-        while (!SOPC_StaMac_IsError(pSM) && SOPC_StaMac_HasSubscriptionId(pSM, subscription->subscriptionId) &&
+        while (!SOPC_StaMac_IsError(pSM) && SOPC_ClientHelperInternal_HasSubscription(subscription) &&
                count * CONNECTION_TIMEOUT_MS_STEP < SOPC_REQUEST_TIMEOUT_MS)
         {
             mutStatus = SOPC_Mutex_Unlock(&sopc_client_helper_config.configMutex);
@@ -2146,17 +2167,18 @@ SOPC_ReturnStatus SOPC_ClientHelper_DeleteSubscription(SOPC_ClientHelper_Subscri
             status = SOPC_STATUS_TIMEOUT;
             SOPC_StaMac_StopsWithError(pSM, OpcUa_BadTimeout);
         }
-        else if (SOPC_StaMac_HasSubscriptionId(pSM, subscription->subscriptionId) ||
+        else if (SOPC_ClientHelperInternal_HasSubscription(subscription) ||
                  !SOPC_IsGoodStatus(SOPC_StaMac_GetSubscriptionServiceFault(pSM)))
         {
             status = SOPC_STATUS_NOK;
         }
     }
 
-    // Remove the subscription context if the subscription was deleted
-    if (NULL != reqCtx)
+    // Free the subscription context (owned by the subscription instance)
+    if (NULL != subscription->reqCtx)
     {
-        SOPC_ClientHelperInternal_GenReqCtx_ClearAndFree(reqCtx);
+        SOPC_ClientHelperInternal_GenReqCtx_ClearAndFree(subscription->reqCtx);
+        subscription->reqCtx = NULL;
     }
 
     // Reset reference from secure connection to the created subscription
