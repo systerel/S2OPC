@@ -425,6 +425,12 @@ void SOPC_Audit_Create_CertificateFailure_Context_ChangeForThumbprint(SOPC_Audit
     }
     // Clear previous certificate if any
     SOPC_ByteString_Clear(&pContext->certificate);
+    if (pBsCertTb->Length <= 0)
+    {
+        // Nothing to copy: a null thumbprint is expected when the message is not encrypted,
+        // otherwise its absence is checked and reported by the caller
+        return;
+    }
     SOPC_ReturnStatus status =
         SOPC_ByteString_CopyFromBytes(&pContext->certificate, pBsCertTb->Data, (int32_t) pBsCertTb->Length);
     if (SOPC_STATUS_OK != status)

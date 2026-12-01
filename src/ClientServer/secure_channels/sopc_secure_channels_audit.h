@@ -102,6 +102,8 @@ void SOPC_Audit_Create_CertificateFailure_Context_InitializeAlt(SOPC_Audit_Certi
  * \brief Change the certificate content of the context to be a thumbprint instead of certificate
  * \note This should be used when failure occurred on receiver certificate thumbprint of asymmetric security header
  * occurred. This case does not seem to be defined in specification but is useful to log the thumbprint.
+ * \note A null or empty thumbprint leaves the certificate content empty without logging any warning: it is expected
+ * when the message is not encrypted, otherwise its absence shall be checked and reported by the caller.
  *
  * \param pContext The context to modify
  * \param pBsCertTb The related certificate thumbprint as a byte string
