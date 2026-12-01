@@ -209,12 +209,8 @@ static SOPC_Event_Variable sopc_baseEventVariants[SOPC_BaseEventVariantIdx_Reser
     {SOPC_VARIANT_STRING(""), SOPC_NODEID_NS0_NUMERIC(OpcUaId_String), -1},                         // SourceName
     {SOPC_VARIANT_DATE(0), SOPC_NODEID_NS0_NUMERIC(OpcUaId_UtcTime), -1},                           // Time
     {SOPC_VARIANT_DATE(0), SOPC_NODEID_NS0_NUMERIC(OpcUaId_UtcTime), -1},                           // ReceiveTime
-    {{true,
-      SOPC_ExtensionObject_Id,
-      SOPC_VariantArrayType_SingleValue,
-      {.ExtObject = (SOPC_ExtensionObject[]){{{SOPC_NODEID_NS0_NUMERIC(OpcUaId_TimeZoneDataType), {0, 0, NULL}, 0},
-                                              SOPC_ExtObjBodyEncoding_Object,
-                                              .Body.Object = {(OpcUa_TimeZoneDataType[]){{NULL, 0, 0}}, NULL}}}}},
+    // LocalTime: the value is built for each event by SOPC_EventVariable_CreateLocalTime
+    {{true, SOPC_Null_Id, SOPC_VariantArrayType_SingleValue, {.Boolean = false}},
      SOPC_NODEID_NS0_NUMERIC(OpcUaId_TimeZoneDataType),
      -1},                                                                                 // LocalTime
     {SOPC_VARIANT_LOCALTEXT("", ""), SOPC_NODEID_NS0_NUMERIC(OpcUaId_LocalizedText), -1}, // Message
@@ -364,6 +360,34 @@ static SOPC_Event_Variable* SOPC_EventVariable_CreateFrom(const SOPC_Variant* da
 static SOPC_Event_Variable* SOPC_EventVariable_CreateCopy(const SOPC_Event_Variable* source)
 {
     return SOPC_EventVariable_CreateFrom(&source->data, &source->dataType, source->valueRank);
+}
+
+/* Creates the LocalTime event variable with an initialized TimeZoneDataType value.
+ * The value is built on the stack and then copied, because the address of an encodeable type
+ * cannot be used in a static initializer on Windows,
+ * and because the shared event variable templates shall stay read-only to be used from any thread. */
+static SOPC_Event_Variable* SOPC_EventVariable_CreateLocalTime(const SOPC_Event_Variable* localTimeTemplate)
+{
+    OpcUa_TimeZoneDataType localTime;
+    OpcUa_TimeZoneDataType_Initialize(&localTime);
+
+    SOPC_ExtensionObject extObj;
+    SOPC_ExtensionObject_Initialize(&extObj);
+    extObj.TypeId.NodeId.IdentifierType = SOPC_IdentifierType_Numeric;
+    extObj.TypeId.NodeId.Namespace = OPCUA_NAMESPACE_INDEX;
+    extObj.TypeId.NodeId.Data.Numeric = OpcUaId_TimeZoneDataType;
+    extObj.Encoding = SOPC_ExtObjBodyEncoding_Object;
+    extObj.Body.Object.ObjType = &OpcUa_TimeZoneDataType_EncodeableType;
+    extObj.Body.Object.Value = &localTime;
+
+    SOPC_Variant data;
+    SOPC_Variant_Initialize(&data);
+    data.BuiltInTypeId = SOPC_ExtensionObject_Id;
+    data.ArrayType = SOPC_VariantArrayType_SingleValue;
+    data.Value.ExtObject = &extObj;
+
+    // No clear needed: the copy is deep and the local values do not own any allocated memory
+    return SOPC_EventVariable_CreateFrom(&data, &localTimeTemplate->dataType, localTimeTemplate->valueRank);
 }
 
 static SOPC_ReturnStatus generate_unique_event_id(SOPC_ByteString* eventId)
@@ -1091,7 +1115,9 @@ static SOPC_Event* SOPC_EventBuilder_CreateCtx(void)
                 failed = (NULL == qnPathCopy);
                 if (!failed)
                 {
-                    eventVarCopy = SOPC_EventVariable_CreateCopy(&sopc_baseEventVariants[i]);
+                    eventVarCopy = (SOPC_BaseEventVariantIdx_LocalTime == i)
+                                       ? SOPC_EventVariable_CreateLocalTime(&sopc_baseEventVariants[i])
+                                       : SOPC_EventVariable_CreateCopy(&sopc_baseEventVariants[i]);
                     failed = (NULL == eventVarCopy);
                 }
                 if (!failed)
@@ -1546,11 +1572,6 @@ SOPC_ReturnStatus SOPC_EventManager_CreateEventTypes(SOPC_AddressSpace* addSpace
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
-    // Initialize the LocalTime ExtensionObject object value since it was not done statically
-    SOPC_Variant* localTime = &sopc_baseEventVariants[SOPC_BaseEventVariantIdx_LocalTime].data;
-    OpcUa_TimeZoneDataType_Initialize(localTime->Value.ExtObject->Body.Object.Value);
-    localTime->Value.ExtObject->Body.Object.ObjType = &OpcUa_TimeZoneDataType_EncodeableType;
-
     SOPC_Server_Event_Types* eventTypesDict = SOPC_NodeId_Dict_Create(false, SOPC_Event_Free_Fct);
     SOPC_ReturnStatus status = (NULL == eventTypesDict ? SOPC_STATUS_OUT_OF_MEMORY : SOPC_STATUS_OK);
     if (SOPC_STATUS_OK == status)
@@ -1695,11 +1716,6 @@ static SOPC_ReturnStatus SOPC_EventBuilder_AddFields_Generic(SOPC_Event* eventCt
 static SOPC_Server_Event_Types* SOPC_EventManager_CreateAlarmConditionTypeEvent(void)
 {
     SOPC_Server_Event_Types* DictAlarmConditionTypeOnly = NULL;
-
-    // Initialize the LocalTime ExtensionObject object value since it was not done statically
-    SOPC_Variant* localTime = &sopc_baseEventVariants[SOPC_BaseEventVariantIdx_LocalTime].data;
-    OpcUa_TimeZoneDataType_Initialize(localTime->Value.ExtObject->Body.Object.Value);
-    localTime->Value.ExtObject->Body.Object.ObjType = &OpcUa_TimeZoneDataType_EncodeableType;
 
     // Create default eventCtx
     SOPC_Event* eventDefaultCtx = SOPC_EventBuilder_CreateCtx();
