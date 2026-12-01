@@ -153,7 +153,7 @@ static void PrintEndpoints(OpcUa_GetEndpointsResponse* pResp)
     SOPC_CryptoProvider* pProvider = NULL;
     SOPC_CertificateList* pCert = NULL;
     uint32_t lenThmb = 0;
-    char* pThmb = NULL;
+    uint8_t* pThmb = NULL;
     int nbCharThmb = 0;
 
     if (SOPC_GoodGenericStatus != pResp->ResponseHeader.ServiceResult)
@@ -216,7 +216,7 @@ static void PrintEndpoints(OpcUa_GetEndpointsResponse* pResp)
                 {
                     pThmb = NULL;
                     SOPC_ReturnStatus status =
-                        SOPC_KeyManager_Certificate_GetThumbprint(pProvider, pCert, (uint8_t**) &pThmb, &lenThmb);
+                        SOPC_KeyManager_Certificate_GetThumbprint(pProvider, pCert, &pThmb, &lenThmb);
                     if (NULL == pThmb || SOPC_STATUS_OK != status)
                     {
                         printf("<failed to compute certificate thumbprint>\n");

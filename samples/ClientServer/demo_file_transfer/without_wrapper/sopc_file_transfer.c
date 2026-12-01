@@ -448,9 +448,10 @@ static bool check_openModeArg(SOPC_OpenMode mode)
 
 static void filetype_free(uintptr_t value)
 {
-    if (NULL != (void*) value)
+    SOPC_FileType* pFile = (SOPC_FileType*) value;
+    if (NULL != pFile)
     {
-        FileTransfer_FileType_Delete((SOPC_FileType**) &value);
+        FileTransfer_FileType_Delete(&pFile);
     }
 }
 

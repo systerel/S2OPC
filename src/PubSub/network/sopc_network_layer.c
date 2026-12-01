@@ -804,6 +804,8 @@ SOPC_NetworkMessage_Error_Code SOPC_UADP_NetworkMessage_Encode_Buffers(SOPC_Data
     uint8_t dsm_count_enable = 0;
     uint32_t bufferPosition = 0;
     const uint32_t zero = 0;
+    const uint16_t zero16 = 0;
+    const uint8_t zero8 = 0;
     uint8_t nonceLength = 0;
 
     // If preencode enabled and security enabled, postpone fully filling the security header and keep positions of it.
@@ -1005,7 +1007,7 @@ SOPC_NetworkMessage_Error_Code SOPC_UADP_NetworkMessage_Encode_Buffers(SOPC_Data
                 for (uint8_t i = 0; i < nonceLength; i++)
                 {
                     // Write zeros and update later
-                    status = SOPC_Byte_Write((const SOPC_Byte*) &zero, *buffer_header, 0);
+                    status = SOPC_Byte_Write(&zero8, *buffer_header, 0);
                     SOPC_ASSERT(SOPC_STATUS_OK == status);
                 }
             }
@@ -1053,7 +1055,7 @@ SOPC_NetworkMessage_Error_Code SOPC_UADP_NetworkMessage_Encode_Buffers(SOPC_Data
 
             if (SOPC_STATUS_OK == status)
             {
-                status = SOPC_UInt16_Write((const uint16_t*) &zero, *buffer_payload, 0);
+                status = SOPC_UInt16_Write(&zero16, *buffer_payload, 0);
                 res = checkAndGetErrorCode(status, SOPC_UADP_NetworkMessage_Error_Write_DsmPreSize_Failed);
             }
         }
