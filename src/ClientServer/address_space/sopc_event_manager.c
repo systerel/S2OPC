@@ -1673,8 +1673,6 @@ void SOPC_EventManager_Delete(SOPC_Server_Event_Types** eventTypes)
  *                         AlarmConditionType event
  *---------------------------------------------------------------------------*/
 
-static const SOPC_NodeId alarmConditionTypeId = SOPC_NODEID_NS0_NUMERIC(OpcUaId_AlarmConditionType);
-
 typedef struct
 {
     const char** paths;
@@ -1716,54 +1714,29 @@ static SOPC_ReturnStatus SOPC_EventBuilder_AddFields_Generic(SOPC_Event* eventCt
     return status;
 }
 
-static SOPC_Server_Event_Types* SOPC_EventManager_CreateAlarmConditionTypeEvent(void)
-{
-    SOPC_Server_Event_Types* DictAlarmConditionTypeOnly = NULL;
-
-    // Create default eventCtx
-    SOPC_Event* eventDefaultCtx = SOPC_EventBuilder_CreateCtx();
-    SOPC_ReturnStatus status = (NULL == eventDefaultCtx ? SOPC_STATUS_OUT_OF_MEMORY : SOPC_STATUS_OK);
-
-    // Add fields of AlarmConditionType to the eventCtx
-    if (SOPC_STATUS_OK == status)
-    {
-        for (size_t i = 0; SOPC_STATUS_OK == status &&
-                           i < sizeof(sopc_alarmConditionType_eventDefinition) / sizeof(SOPC_EventDefinition);
-             i++)
-        {
-            status = SOPC_EventBuilder_AddFields_Generic(eventDefaultCtx, &sopc_alarmConditionType_eventDefinition[i]);
-        }
-    }
-
-    bool inserted = false;
-    if (SOPC_STATUS_OK == status)
-    {
-        // Create dictionnary and add final type AlarmConditionType to the created dictionnary
-        DictAlarmConditionTypeOnly = SOPC_NodeId_Dict_Create(false, SOPC_Event_Free_Fct);
-        if (NULL != DictAlarmConditionTypeOnly)
-        {
-            inserted = SOPC_Dict_Insert(DictAlarmConditionTypeOnly, (uintptr_t) &alarmConditionTypeId,
-                                        (uintptr_t) eventDefaultCtx);
-        }
-    }
-
-    if (!inserted)
-    {
-        SOPC_Event_Delete(&eventDefaultCtx);
-        SOPC_Dict_Delete(DictAlarmConditionTypeOnly);
-    }
-
-    return DictAlarmConditionTypeOnly;
-}
-
 SOPC_Event* SOPC_Event_GetInstanceAlarmConditionType(void)
 {
-    SOPC_Server_Event_Types* DictAlarmConditionTypeOnly = SOPC_EventManager_CreateAlarmConditionTypeEvent();
-    SOPC_Event* alarmInstance = NULL;
-    if (NULL != DictAlarmConditionTypeOnly)
+    // Create the instance with the BaseEventType fields
+    SOPC_Event* alarmInstance = SOPC_EventBuilder_CreateCtx();
+    SOPC_ReturnStatus status = (NULL == alarmInstance ? SOPC_STATUS_OUT_OF_MEMORY : SOPC_STATUS_OK);
+
+    // Add the fields inherited from ConditionType and AcknowledgeableConditionType, then the AlarmConditionType fields
+    for (size_t i = 0;
+         SOPC_STATUS_OK == status && i < sizeof(sopc_alarmConditionType_eventDefinition) / sizeof(SOPC_EventDefinition);
+         i++)
     {
-        alarmInstance = SOPC_EventManager_CreateEventInstance(DictAlarmConditionTypeOnly, &alarmConditionTypeId);
-        SOPC_EventManager_Delete(&DictAlarmConditionTypeOnly);
+        status = SOPC_EventBuilder_AddFields_Generic(alarmInstance, &sopc_alarmConditionType_eventDefinition[i]);
+    }
+
+    if (SOPC_STATUS_OK == status)
+    {
+        SOPC_ByteString* eventId = SOPC_InternalEvent_GetEventId(alarmInstance);
+        status = (NULL == eventId ? SOPC_STATUS_NOK : generate_unique_event_id(eventId));
+    }
+
+    if (SOPC_STATUS_OK != status)
+    {
+        SOPC_Event_Delete(&alarmInstance);
     }
     return alarmInstance;
 }

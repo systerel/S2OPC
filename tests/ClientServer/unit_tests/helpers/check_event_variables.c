@@ -20,7 +20,7 @@
 /** \file
  *
  * \brief Unit tests for SOPC_Event_GetNbVariables and SOPC_Event_ForEachVar consistency,
- *        and for concurrent creation of AlarmConditionType event instances.
+ *        and for the AlarmConditionType event instances (unique EventId, concurrent creation).
  */
 
 #include "check_helpers.h"
@@ -150,6 +150,26 @@ START_TEST(test_alarm_instances_created_concurrently)
 }
 END_TEST
 
+START_TEST(test_alarm_instances_have_unique_event_id)
+{
+    SOPC_Event* alarmEvent1 = SOPC_Event_GetInstanceAlarmConditionType();
+    SOPC_Event* alarmEvent2 = SOPC_Event_GetInstanceAlarmConditionType();
+    ck_assert(NULL != alarmEvent1);
+    ck_assert(NULL != alarmEvent2);
+
+    const SOPC_ByteString* eventId1 = SOPC_Event_GetEventId(alarmEvent1);
+    const SOPC_ByteString* eventId2 = SOPC_Event_GetEventId(alarmEvent2);
+    ck_assert(NULL != eventId1);
+    ck_assert(NULL != eventId2);
+    ck_assert_int_gt(eventId1->Length, 0);
+    ck_assert_int_gt(eventId2->Length, 0);
+    ck_assert(!SOPC_ByteString_Equal(eventId1, eventId2));
+
+    SOPC_Event_Delete(&alarmEvent1);
+    SOPC_Event_Delete(&alarmEvent2);
+}
+END_TEST
+
 Suite* tests_make_suite_event_variables(void)
 {
     Suite* s = suite_create("EventVariables");
@@ -158,6 +178,7 @@ Suite* tests_make_suite_event_variables(void)
     tcase_add_test(tc, test_get_nb_variables_matches_foreach_on_alarm_template);
     tcase_add_test(tc, test_create_copy_preserves_nb_variables);
     tcase_add_test(tc, test_alarm_instances_created_concurrently);
+    tcase_add_test(tc, test_alarm_instances_have_unique_event_id);
     suite_add_tcase(s, tc);
 
     return s;
