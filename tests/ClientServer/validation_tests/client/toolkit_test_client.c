@@ -757,6 +757,11 @@ static SOPC_ReturnStatus test_create_sub_service_fault(SOPC_ClientConnection* co
  * Each cycle is delayed by 1 ms more than the previous one, so the cycles sweep a full 50 ms period. */
 #define TEST_CREATE_SUB_WHILE_PUBLISHING_CYCLES 60
 
+/* Lifetime count of the fast subscriptions (3 s with the minimum publishing interval).
+ * The server closes a subscription when no PublishRequest is available during its lifetime.
+ * The minimum lifetime count (300 ms) is too short because a loaded test machine can stall the client as long. */
+#define TEST_CREATE_SUB_WHILE_PUBLISHING_FAST_LIFETIME 30
+
 /* Creating a subscription while PublishResponses of the existing subscriptions are received shall succeed: a
  * PublishResponse received while a CreateSubscription request is pending shall not switch the connection in error.
  * Fast subscriptions (minimum publishing interval, keep-alive at each publishing cycle) are created to receive
@@ -770,8 +775,8 @@ static SOPC_ReturnStatus test_create_sub_while_publishing(SOPC_ClientConnection*
     SOPC_ReturnStatus status = SOPC_STATUS_OK;
     for (size_t i = 0; SOPC_STATUS_OK == status && i < nbFastSubscriptions; i++)
     {
-        OpcUa_CreateSubscriptionRequest* createSubReq =
-            SOPC_CreateSubscriptionRequest_Create(SOPC_MIN_SUBSCRIPTION_INTERVAL_DURATION, 3, 1, 1000, true, 0);
+        OpcUa_CreateSubscriptionRequest* createSubReq = SOPC_CreateSubscriptionRequest_Create(
+            SOPC_MIN_SUBSCRIPTION_INTERVAL_DURATION, TEST_CREATE_SUB_WHILE_PUBLISHING_FAST_LIFETIME, 1, 1000, true, 0);
         if (NULL == createSubReq)
         {
             status = SOPC_STATUS_OUT_OF_MEMORY;
