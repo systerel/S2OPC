@@ -270,7 +270,6 @@ static void copy_SignedSoftwareCertificates(SOPC_Event* const event,
     var.BuiltInTypeId = SOPC_ExtensionObject_Id;
     var.ArrayType = SOPC_VariantArrayType_Array;
 
-    OpcUa_SignedSoftwareCertificate* ssCert = NULL;
     SOPC_ExtensionObject* obj = NULL;
     SOPC_ReturnStatus copyStatus = SOPC_STATUS_OK;
     if (noOfSSCs > 0)
@@ -279,6 +278,9 @@ static void copy_SignedSoftwareCertificates(SOPC_Event* const event,
     }
     for (int32_t i = 0; NULL != obj && i < noOfSSCs; i++)
     {
+        // Must be reset to NULL for each element: SOPC_ExtensionObject_CreateObject requires a NULL
+        // output pointer and would otherwise free the previous element (double free at cleanup).
+        OpcUa_SignedSoftwareCertificate* ssCert = NULL;
         SOPC_ExtensionObject_Initialize(&obj[i]);
         if (SOPC_STATUS_OK == copyStatus)
         {
