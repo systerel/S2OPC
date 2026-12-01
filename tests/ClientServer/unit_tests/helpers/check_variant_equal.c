@@ -440,6 +440,7 @@ START_TEST(test_variant_equal_datavalue_scalar_and_recursive_value)
     ck_assert_ptr_nonnull(a->Value.DataValue);
     ck_assert_ptr_nonnull(b->Value.DataValue);
     SOPC_DataValue_Initialize(a->Value.DataValue);
+    SOPC_DataValue_Initialize(b->Value.DataValue);
     a->Value.DataValue->Status = 0;
     a->Value.DataValue->Value.BuiltInTypeId = SOPC_Int32_Id;
     a->Value.DataValue->Value.ArrayType = SOPC_VariantArrayType_SingleValue;
