@@ -130,6 +130,11 @@
  * \note For a server reverse connection, the wait for the Hello message after the ReverseHello was sent
  *       is bounded by ::SOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS instead.
  *       This timeout applies again from the Hello reception to the OPN response.
+ *
+ * \note For a client reverse connection, this timeout first bounds the wait for the ReverseHello
+ *       from the reverse connection request, then it applies again from the ReverseHello reception
+ *       to the OPN response: the whole establishment can last up to twice this value.
+ *       A channel close requested during the establishment completes on the timeout expiry.
  * */
 #ifndef SOPC_SC_CONNECTION_TIMEOUT_MS
 #define SOPC_SC_CONNECTION_TIMEOUT_MS 10000

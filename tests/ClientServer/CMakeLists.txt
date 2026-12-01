@@ -288,6 +288,34 @@ target_include_directories(check_sc_server_reverse PRIVATE "unit_tests/secure_ch
   ${S2OPC_CLIENTSERVER_INTERNAL_INCLUDES})
 s2opc_unit_test(check_sc_server_reverse)
 
+# Secure channels tests: client reverse connection establishment timeout. Definitions for this target only:
+# - SOPC_SC_CONNECTION_TIMEOUT_MS: short test duration
+# - SOPC_MAX_SECURE_CONNECTIONS: few connection indexes, so that the test can reuse the waiting connection index
+#   (circular allocation)
+# - SOPC_MAX_SESSIONS: required to be lower than SOPC_MAX_SECURE_CONNECTIONS (sessions unused)
+file(GLOB SECURE_CHANNELS_CLIENT_REVERSE_TEST CONFIGURE_DEPENDS
+  "unit_tests/secure_channels/event_recorder.c"
+  "unit_tests/secure_channels/check_sc_rcv_helpers.c"
+  "unit_tests/secure_channels/check_sc_client_reverse.c"
+  "unit_tests/secure_channels/event_helpers.c"
+  "${S2OPC_ROOT_PATH}/src/Common/helpers/sopc_helper_encode.c"
+  "unit_tests/secure_channels/stubs/*.c")
+
+add_executable(check_sc_client_reverse ${SECURE_CHANNELS_SRC}
+  ${SECURE_CHANNELS_CLIENT_REVERSE_TEST})
+target_link_libraries(check_sc_client_reverse PRIVATE Check::check s2opc_common)
+# Test constants are compile options with -U then -D (see check_sc_server_reverse)
+target_compile_options(check_sc_client_reverse PRIVATE ${S2OPC_COMPILER_FLAGS} "-US2OPC_HAS_AUDITING"
+  -USOPC_SC_CONNECTION_TIMEOUT_MS -DSOPC_SC_CONNECTION_TIMEOUT_MS=2000
+  -USOPC_MAX_SESSIONS -DSOPC_MAX_SESSIONS=1
+  -USOPC_MAX_SECURE_CONNECTIONS -DSOPC_MAX_SECURE_CONNECTIONS=4)
+target_compile_definitions(check_sc_client_reverse PRIVATE ${S2OPC_DEFINITIONS})
+target_include_directories(check_sc_client_reverse PRIVATE "unit_tests/secure_channels/stubs"
+  "unit_tests/secure_channels"
+  "unit_tests/helpers"
+  ${S2OPC_CLIENTSERVER_INTERNAL_INCLUDES})
+s2opc_unit_test(check_sc_client_reverse)
+
 # Sockets (stubbed on services side) tests
 file(GLOB SOCKETS_SRC CONFIGURE_DEPENDS "${S2OPC_ROOT_PATH}/src/ClientServer/sockets/*.c")
 

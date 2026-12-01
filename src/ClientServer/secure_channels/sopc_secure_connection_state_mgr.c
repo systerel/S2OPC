@@ -319,12 +319,15 @@ static SOPC_ReturnStatus SC_Server_StartReverseWaitHelloTimer(SOPC_SecureConnect
     return status;
 }
 
-/* Server reverse connection: when Hello is received, the wait for Hello timer is replaced
- * by a new connection establishment timer, which bounds the HEL/ACK/OPN sequence. */
-static bool SC_Server_ReverseRestartEstablishTimer(SOPC_SecureConnection* scConnection, uint32_t connectionIdx)
+/* Reverse connection: the current connection timer is replaced by a new connection establishment timer,
+ * which bounds the HEL/ACK/OPN sequence.
+ * Server side: on Hello reception, it replaces the wait for Hello timer.
+ * Client side: on ReverseHello reception, it replaces the establishment timer started
+ *              on the reverse connection request. */
+static bool SC_ReverseRestartEstablishTimer(SOPC_SecureConnection* scConnection, uint32_t connectionIdx)
 {
     SOPC_ASSERT(NULL != scConnection);
-    SOPC_ASSERT(scConnection->isServerConnection && scConnection->isReverseConnection);
+    SOPC_ASSERT(scConnection->isReverseConnection);
 
     SOPC_EventTimer_Cancel(scConnection->connectionTimeoutTimerId);
     scConnection->connectionTimeoutTimerId = 0;
@@ -3068,7 +3071,7 @@ void SOPC_SecureConnectionStateMgr_OnInternalEvent(SOPC_SecureChannels_InternalE
         {
             if (scConnection->isReverseConnection)
             {
-                timerRestarted = SC_Server_ReverseRestartEstablishTimer(scConnection, eltId);
+                timerRestarted = SC_ReverseRestartEstablishTimer(scConnection, eltId);
             }
 
             if (!timerRestarted)
@@ -3134,6 +3137,14 @@ void SOPC_SecureConnectionStateMgr_OnInternalEvent(SOPC_SecureChannels_InternalE
         {
             SC_CloseSecureConnection(scConnection, eltId, false, false, OpcUa_BadTcpMessageTypeInvalid,
                                      "ReverseHello message received not expected", NULL);
+        }
+        else if (!SC_ReverseRestartEstablishTimer(scConnection, eltId))
+        {
+            // The establishment timer could not be restarted on this connection index
+            // (its content comes from the waiting connection, whose index is released)
+            SC_CloseSecureConnection(scConnection, eltId, false, false, OpcUa_BadTcpInternalError,
+                                     "SecureConnection: establishment timer failure on INT_SC_RCV_RHE_TRANSITION",
+                                     NULL);
         }
         else
         {

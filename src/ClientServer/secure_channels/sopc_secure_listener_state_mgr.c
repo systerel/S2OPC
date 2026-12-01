@@ -408,6 +408,8 @@ void SOPC_SecureListenerStateMgr_OnInternalEvent(SOPC_SecureChannels_InternalEve
                         /* Important: we have to switch the waiting secure connection compatible with token connection
                          * to keep the same secure connection index which is already associated to socket in socket
                          * layer. We only keep the socket association in secure connection and switch rest of content.
+                         * Note: the establishment timer moved with the content still targets the waiting connection
+                         * index, it is restarted on the token connection index on INT_SC_RCV_RHE_TRANSITION.
                          */
                         SOPC_SecureListenerStateMgr_SwitchWaitingConnectionWithToken(waitingScIdx, scIdx);
                         /*
