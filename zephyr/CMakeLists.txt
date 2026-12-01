@@ -38,9 +38,10 @@ add_definitions (-DSOPC_PUBSUB_MAX_MESSAGE_PER_PUBLISHER=4)
 add_definitions (-DWITH_USER_ASSERT=1)
 add_definitions (-DWITH_MINIMAL_FOOTPRINT=0)
 
-# Decoder nesting limits are sized for the S2OPC thread stacks (see zephyr/Kconfig)
-add_definitions (-DSOPC_DEFAULT_MAX_DIAG_INFO_NESTED_LEVEL=${CONFIG_SOPC_MAX_DIAG_INFO_NESTED_LEVEL})
-add_definitions (-DSOPC_DEFAULT_MAX_STRUCT_NESTED_LEVEL=${CONFIG_SOPC_MAX_STRUCT_NESTED_LEVEL})
+# Decoder nesting limits sized for the default 4 KB thread stacks (OPC UA Part 6 requires 100: embedded deviation).
+# Recommended range: 10..50 (struct), 10..100 (diag info); raise CONFIG_SOPC_*_TASK_STACK_SIZE accordingly.
+add_definitions (-DSOPC_DEFAULT_MAX_DIAG_INFO_NESTED_LEVEL=20)
+add_definitions (-DSOPC_DEFAULT_MAX_STRUCT_NESTED_LEVEL=20)
 add_definitions (-DSOPC_MAX_NB_ELEMENTS_ASYNC_QUEUE=16)
 # Explicit Services queue busy watermarks: default ones derived from SOPC_MAX_NB_ELEMENTS_ASYNC_QUEUE are too low
 add_definitions (-DSOPC_SERVICES_QUEUE_BUSY_HIGH_LOCAL=8)

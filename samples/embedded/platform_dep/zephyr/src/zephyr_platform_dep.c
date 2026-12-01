@@ -29,6 +29,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include <zephyr/fatal.h>
 #include <zephyr/kernel.h>
 #include <zephyr/net/net_if.h>
 #include <zephyr/shell/shell.h>
@@ -149,6 +150,16 @@ void SOPC_Platform_Shutdown(const bool reboot)
         SOPC_Sleep(5000);
         sys_reboot(SYS_REBOOT_COLD);
     }
+}
+
+/***************************************************/
+/* Fatal errors (e.g. a stack overflow trapped by CONFIG_HW_STACK_PROTECTION) reboot the
+ * device instead of halting it, so that the server becomes available again. */
+void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf* esf)
+{
+    SOPC_UNUSED_ARG(esf);
+    printk("\n# Fatal error (reason %u): rebooting\n\n", reason);
+    sys_reboot(SYS_REBOOT_COLD);
 }
 
 /***************************************************/

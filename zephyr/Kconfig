@@ -155,32 +155,6 @@ config SOPC_LARGE_TASK_STACK_SIZE
 	help
 	  Stack size (Kb) for "Secure_Chann" & "Services" S2OPC tasks
 
-config SOPC_MAX_STRUCT_NESTED_LEVEL
-	int "Maximum nesting level of structures in decoded messages"
-	default 20
-	range 10 50
-	depends on S2OPC
-	help
-	  Maximum recursion depth of the OPC UA binary decoder for nested structures
-	  (Variant, ExtensionObject, arrays...). Each nested level consumes stack of
-	  the decoding thread ("Secure_Chann" or "Services"), see
-	  SOPC_LARGE_TASK_STACK_SIZE. The default value is sized for the default
-	  4 KB stacks. Increasing it requires increasing SOPC_LARGE_TASK_STACK_SIZE
-	  (and SOPC_MAIN_TASK_STACK_SIZE, used to free decoded messages).
-
-config SOPC_MAX_DIAG_INFO_NESTED_LEVEL
-	int "Maximum nesting level of DiagnosticInfo in decoded messages"
-	default 20
-	range 10 100
-	depends on S2OPC
-	help
-	  Maximum recursion depth of the OPC UA binary decoder for nested
-	  DiagnosticInfo. This limit is independent from SOPC_MAX_STRUCT_NESTED_LEVEL
-	  and their stack consumptions add up. The default value is sized for the
-	  default 4 KB stacks.
-	  Note: OPC UA Part 6 requires decoders to support at least 100 nested levels;
-	  the lower default value is a deviation to fit embedded stack sizes.
-
 config SOPC_ALLOC_SECTION
     string  "Link area where stack and heap will be mapped"
     default ".noinit"
