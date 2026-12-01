@@ -27,6 +27,10 @@
 #include "sopc_event_timer_manager.h"
 #include "sopc_toolkit_config_constants.h"
 #include "subscription_core_bs.h"
+#include "user_authentication_bs.h"
+
+#include "sopc_mem_alloc.h"
+#include "sopc_types.h"
 
 START_TEST(test_request_handle_bs)
 {
@@ -161,20 +165,96 @@ START_TEST(test_subscription_revised_publish_interval)
 }
 END_TEST
 
+static SOPC_ExtensionObject* create_user_token(SOPC_EncodeableType* tokenType, void** ppToken)
+{
+    SOPC_ExtensionObject* extObj = SOPC_Calloc(1, sizeof(SOPC_ExtensionObject));
+    ck_assert_ptr_nonnull(extObj);
+    SOPC_ExtensionObject_Initialize(extObj);
+    *ppToken = NULL;
+    SOPC_ReturnStatus status = SOPC_ExtensionObject_CreateObject(extObj, tokenType, ppToken);
+    ck_assert_int_eq(SOPC_STATUS_OK, status);
+    return extObj;
+}
+
+static void delete_user_token(SOPC_ExtensionObject* extObj)
+{
+    SOPC_ExtensionObject_Clear(extObj);
+    SOPC_Free(extObj);
+}
+
+static void check_shallow_copy(constants__t_user_token_type_i tokenType,
+                               SOPC_ExtensionObject* userToken,
+                               bool expectedValid)
+{
+    t_bool valid = !expectedValid;
+    constants__t_user_token_i copy = NULL;
+    user_authentication_bs__shallow_copy_user_token(tokenType, userToken, &valid, &copy);
+    ck_assert(expectedValid == valid);
+    if (expectedValid)
+    {
+        ck_assert_ptr_nonnull(copy);
+        ck_assert_ptr_eq(userToken->Body.Object.ObjType, copy->Body.Object.ObjType);
+        delete_user_token(copy);
+    }
+    else
+    {
+        ck_assert_ptr_null(copy);
+    }
+}
+
+START_TEST(test_user_authentication_shallow_copy_user_token)
+{
+    SOPC_ByteString data;
+    SOPC_ByteString_Initialize(&data);
+    const SOPC_Byte dataBytes[] = {0xDE, 0xAD, 0xBE, 0xEF};
+    ck_assert_int_eq(SOPC_STATUS_OK, SOPC_ByteString_CopyFromBytes(&data, dataBytes, (int32_t) sizeof(dataBytes)));
+
+    /* Anonymous */
+    void* token = NULL;
+    SOPC_ExtensionObject* userToken = create_user_token(&OpcUa_AnonymousIdentityToken_EncodeableType, &token);
+    OpcUa_AnonymousIdentityToken* anon = token;
+    ck_assert_int_eq(SOPC_STATUS_OK, SOPC_String_CopyFromCString(&anon->PolicyId, "anonymous"));
+    check_shallow_copy(constants__e_userTokenType_anonymous, userToken, true);
+    delete_user_token(userToken);
+
+    /* X509 */
+    userToken = create_user_token(&OpcUa_X509IdentityToken_EncodeableType, &token);
+    OpcUa_X509IdentityToken* x509 = token;
+    ck_assert_int_eq(SOPC_STATUS_OK, SOPC_String_CopyFromCString(&x509->PolicyId, "x509"));
+    ck_assert_int_eq(SOPC_STATUS_OK, SOPC_ByteString_Copy(&x509->CertificateData, &data));
+    check_shallow_copy(constants__e_userTokenType_x509, userToken, true);
+    delete_user_token(userToken);
+
+    /* Issued: not supported, must be rejected without crash */
+    userToken = create_user_token(&OpcUa_IssuedIdentityToken_EncodeableType, &token);
+    OpcUa_IssuedIdentityToken* issued = token;
+    ck_assert_int_eq(SOPC_STATUS_OK, SOPC_String_CopyFromCString(&issued->PolicyId, "issued"));
+    ck_assert_int_eq(SOPC_STATUS_OK, SOPC_ByteString_Copy(&issued->TokenData, &data));
+    check_shallow_copy(constants__e_userTokenType_issued, userToken, false);
+    delete_user_token(userToken);
+
+    SOPC_ByteString_Clear(&data);
+}
+END_TEST
+
 Suite* tests_make_suite_B_base_machines(void)
 {
     Suite* s;
     TCase* tc_request_handle;
     TCase* tc_subscription;
+    TCase* tc_user_authentication;
 
     s = suite_create("B base machine tests");
     tc_request_handle = tcase_create("Request handle");
     tc_subscription = tcase_create("Subscription revised parameters");
+    tc_user_authentication = tcase_create("User authentication");
 
     tcase_add_test(tc_request_handle, test_request_handle_bs);
     suite_add_tcase(s, tc_request_handle);
     tcase_add_test(tc_subscription, test_subscription_revised_publish_interval);
     suite_add_tcase(s, tc_subscription);
+    tcase_add_test(tc_user_authentication, test_user_authentication_shallow_copy_user_token);
+    suite_add_tcase(s, tc_user_authentication);
 
     return s;
 }

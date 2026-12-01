@@ -549,10 +549,15 @@ void user_authentication_bs__shallow_copy_user_token(
     *user_authentication_bs__p_sc_valid_user_token = false;
     *user_authentication_bs__p_user_token_copy = NULL;
 
+    if (constants__e_userTokenType_issued == user_authentication_bs__p_token_type)
+    {
+        /* IssuedIdentityToken is not supported by S2OPC */
+        return;
+    }
+
     OpcUa_AnonymousIdentityToken *anonS = NULL, *anonD = NULL;
     OpcUa_UserNameIdentityToken *usernameS = NULL, *usernameD = NULL;
     OpcUa_X509IdentityToken *x509S = NULL, *x509D = NULL;
-    OpcUa_IssuedIdentityToken *issuedS = NULL, *issuedD = NULL;
 
     SOPC_ExtensionObject* user = SOPC_Calloc(1, sizeof(SOPC_ExtensionObject));
 
@@ -601,19 +606,6 @@ void user_authentication_bs__shallow_copy_user_token(
             if (SOPC_STATUS_OK == status)
             {
                 status = SOPC_ByteString_Copy(&x509D->CertificateData, &x509S->CertificateData);
-            }
-            break;
-        case constants__e_userTokenType_issued:
-            issuedS = user_authentication_bs__p_user_token->Body.Object.Value;
-            issuedD = token;
-            status = SOPC_String_AttachFrom(&issuedD->PolicyId, &issuedS->PolicyId);
-            if (SOPC_STATUS_OK == status)
-            {
-                status = SOPC_ByteString_Copy(&issuedD->TokenData, &issuedS->TokenData);
-            }
-            if (SOPC_STATUS_OK == status)
-            {
-                status = SOPC_String_AttachFrom(&usernameD->EncryptionAlgorithm, &usernameS->EncryptionAlgorithm);
             }
             break;
         default:
