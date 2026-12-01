@@ -196,11 +196,13 @@ static const char* sopc_alarmEventVariantsPaths[SOPC_AlarmEventVariantIdx_Reserv
     "0:SuppressedState~0:Id"};
 
 // Notes:
-// - On Windows: can't be const because MS build does not support &OpcUa_*_EncodeableType ref in definition for library
+// - Templates are read-only because events are created from any thread.
+//   Values that need an encodeable type address are built at runtime, since MS build does not support
+//   &OpcUa_*_EncodeableType ref in definition for library (see SOPC_EventVariable_CreateLocalTime).
 // - On PikeOS: ignore cast const necessary due to macros with empty strings
 SOPC_GCC_DIAGNOSTIC_IGNORE_CAST_CONST
 // BaseEventType
-static SOPC_Event_Variable sopc_baseEventVariants[SOPC_BaseEventVariantIdx_ReservedLength] = {
+static const SOPC_Event_Variable sopc_baseEventVariants[SOPC_BaseEventVariantIdx_ReservedLength] = {
     {SOPC_VARIANT_NODEID(SOPC_NODEID_NS0_NUMERIC(0)), SOPC_NODEID_NS0_NUMERIC(OpcUaId_NodeId),
      -1}, // "OwnNodeId": placeholder to store the actual event/node instance NodeId (see ConditionId in part 9)
     {SOPC_VARIANT_BYTESTRING({0}), SOPC_NODEID_NS0_NUMERIC(OpcUaId_ByteString), -1},                // EventId
@@ -218,7 +220,7 @@ static SOPC_Event_Variable sopc_baseEventVariants[SOPC_BaseEventVariantIdx_Reser
 };
 
 // ConditionType
-static SOPC_Event_Variable sopc_conditionEventVariants[SOPC_ConditionEventVariantIdx_ReservedLength] = {
+static const SOPC_Event_Variable sopc_conditionEventVariants[SOPC_ConditionEventVariantIdx_ReservedLength] = {
     {SOPC_VARIANT_NODEID(SOPC_NODEID_NS0_NUMERIC(0)), SOPC_NODEID_NS0_NUMERIC(OpcUaId_NodeId), -1}, // BranchId
     {SOPC_VARIANT_STRING(""), SOPC_NODEID_NS0_NUMERIC(OpcUaId_String), -1},                         // ClientUserId
     {SOPC_VARIANT_LOCALTEXT("", ""), SOPC_NODEID_NS0_NUMERIC(OpcUaId_LocalizedText), -1},           // Comment
@@ -236,15 +238,16 @@ static SOPC_Event_Variable sopc_conditionEventVariants[SOPC_ConditionEventVarian
 };
 
 // AcknowledgeableConditionType
-static SOPC_Event_Variable sopc_acknowledgeableEventVariants[SOPC_AcknowledgeableEventVariantIdx_ReservedLength] = {
-    {SOPC_VARIANT_LOCALTEXT("", ""), SOPC_NODEID_NS0_NUMERIC(OpcUaId_LocalizedText), -1}, // AckedState
-    {SOPC_VARIANT_BOOL(false), SOPC_NODEID_NS0_NUMERIC(OpcUaId_Boolean), -1},             // AckedState~Id
-    {SOPC_VARIANT_LOCALTEXT("", ""), SOPC_NODEID_NS0_NUMERIC(OpcUaId_LocalizedText), -1}, // ConfirmedState
-    {SOPC_VARIANT_BOOL(false), SOPC_NODEID_NS0_NUMERIC(OpcUaId_Boolean), -1},             // ConfirmedState~Id
+static const SOPC_Event_Variable sopc_acknowledgeableEventVariants[SOPC_AcknowledgeableEventVariantIdx_ReservedLength] =
+    {
+        {SOPC_VARIANT_LOCALTEXT("", ""), SOPC_NODEID_NS0_NUMERIC(OpcUaId_LocalizedText), -1}, // AckedState
+        {SOPC_VARIANT_BOOL(false), SOPC_NODEID_NS0_NUMERIC(OpcUaId_Boolean), -1},             // AckedState~Id
+        {SOPC_VARIANT_LOCALTEXT("", ""), SOPC_NODEID_NS0_NUMERIC(OpcUaId_LocalizedText), -1}, // ConfirmedState
+        {SOPC_VARIANT_BOOL(false), SOPC_NODEID_NS0_NUMERIC(OpcUaId_Boolean), -1},             // ConfirmedState~Id
 };
 
 // AlarmConditionType
-static SOPC_Event_Variable sopc_alarmEventVariants[SOPC_AlarmEventVariantIdx_ReservedLength] = {
+static const SOPC_Event_Variable sopc_alarmEventVariants[SOPC_AlarmEventVariantIdx_ReservedLength] = {
     {SOPC_VARIANT_LOCALTEXT("", ""), SOPC_NODEID_NS0_NUMERIC(OpcUaId_LocalizedText), -1}, // ActiveState
     {SOPC_VARIANT_BOOL(false), SOPC_NODEID_NS0_NUMERIC(OpcUaId_Boolean), -1},             // ActiveState~Id
     {SOPC_VARIANT_BOOL(false), SOPC_NODEID_NS0_NUMERIC(OpcUaId_Boolean), -1},             // AudibleEnabled
@@ -1675,7 +1678,7 @@ static const SOPC_NodeId alarmConditionTypeId = SOPC_NODEID_NS0_NUMERIC(OpcUaId_
 typedef struct
 {
     const char** paths;
-    SOPC_Event_Variable* variants;
+    const SOPC_Event_Variable* variants;
     size_t length;
 } SOPC_EventDefinition;
 
