@@ -269,7 +269,8 @@ void SOPC_InternalAlarmCondition_SetAutoRetain(SOPC_AlarmCondition* ac)
 
 static void SOPC_RefreshEvent_Free(uintptr_t data)
 {
-    SOPC_Event_Delete((SOPC_Event**) &data);
+    SOPC_Event* event = (SOPC_Event*) data;
+    SOPC_Event_Delete(&event);
 }
 
 /**
@@ -309,7 +310,8 @@ static void SOPC_InternalServerAlarmCondition_FreeInstance(SOPC_AlarmCondition**
 // Value free of g_alarmConditionsDict: releases the registration reference
 static void SOPC_AlarmConditionValue_Free(uintptr_t ac)
 {
-    SOPC_InternalAlarmCondition_Release((SOPC_AlarmCondition**) &ac);
+    SOPC_AlarmCondition* pAlarmCond = (SOPC_AlarmCondition*) ac;
+    SOPC_InternalAlarmCondition_Release(&pAlarmCond);
 }
 
 SOPC_AlarmCondition* SOPC_InternalAlarmCondition_Acquire(const SOPC_NodeId* conditionNode)
@@ -463,7 +465,7 @@ static void onLibEvt(SOPC_EventHandler* handler, int32_t event, uint32_t eltId, 
         }
         SOPC_Free(conditionIdStr);
         SOPC_InternalLocalService_Ctx_Delete(&lsCtx);
-        SOPC_EncodeableObject_Delete(*(SOPC_EncodeableType**) params, (void**) &params);
+        SOPC_EncodeableObject_Delete(writeResp->encodeableType, (void**) &writeResp);
         break;
     case SOPC_AC_EVT_METHOD_CALL_SET_STATE:
     case SOPC_AC_EVT_METHOD_CALL_COND_REFRESH:
@@ -491,7 +493,7 @@ static void SOPC_ServerAlarmCondition_LocalServiceAsyncResp_Fct(SOPC_EncodeableT
     SOPC_ServerAlarmCondLibEvent libEvt = 0;
     bool postToLooper = false;
     bool moveRespToParams = false;
-    uintptr_t params = (uintptr_t) NULL;
+    void* responseCopy = NULL;
     bool res = true;
 
     if (!SOPC_InternalAlarmConditionMgr_IsInit())
@@ -540,10 +542,10 @@ static void SOPC_ServerAlarmCondition_LocalServiceAsyncResp_Fct(SOPC_EncodeableT
         }
         if (postToLooper && moveRespToParams)
         {
-            SOPC_ReturnStatus status = SOPC_EncodeableObject_Create(type, (void**) &params);
+            SOPC_ReturnStatus status = SOPC_EncodeableObject_Create(type, &responseCopy);
             if (SOPC_STATUS_OK == status)
             {
-                status = SOPC_EncodeableObject_Move((void*) params, response);
+                status = SOPC_EncodeableObject_Move(responseCopy, response);
             }
             if (SOPC_STATUS_OK != status)
             {
@@ -557,12 +559,12 @@ static void SOPC_ServerAlarmCondition_LocalServiceAsyncResp_Fct(SOPC_EncodeableT
     }
     if (postToLooper)
     {
-        SOPC_ReturnStatus status =
-            SOPC_InternalAlarmConditionMgr_PostToLooper((int32_t) libEvt, 0, params, helperCtx->userContext);
+        SOPC_ReturnStatus status = SOPC_InternalAlarmConditionMgr_PostToLooper(
+            (int32_t) libEvt, 0, (uintptr_t) responseCopy, helperCtx->userContext);
         res = (SOPC_STATUS_OK == status);
         if (!res)
         {
-            SOPC_ReturnStatus ignoredStatus = SOPC_EncodeableObject_Delete(type, (void**) &params);
+            SOPC_ReturnStatus ignoredStatus = SOPC_EncodeableObject_Delete(type, &responseCopy);
             SOPC_UNUSED_RESULT(ignoredStatus);
         }
     }

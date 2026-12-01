@@ -143,7 +143,8 @@ static void cert_group_dict_free_context_value(uintptr_t value)
 {
     if (NULL != (void*) value)
     {
-        cert_group_delete_context((SOPC_CertGroupContext**) &value);
+        SOPC_CertGroupContext* pCertGroup = (SOPC_CertGroupContext*) value;
+        cert_group_delete_context(&pCertGroup);
     }
 }
 

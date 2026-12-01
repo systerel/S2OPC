@@ -192,11 +192,12 @@ static void SOPC_Services_RefuseLocalServiceRequestBusy(uint32_t endpointConfigI
     void* msg = NULL;
     SOPC_ReturnStatus status = SOPC_STATUS_NOK;
     SOPC_EncodeableType* encType = NULL;
+    void* request = (void*) requestParams;
 
-    if (NULL != (void*) requestParams)
+    if (NULL != request)
     {
-        encType = *(SOPC_EncodeableType**) requestParams;
-        SOPC_EncodeableObject_Delete(encType, (void**) &requestParams);
+        encType = *(SOPC_EncodeableType**) request;
+        SOPC_EncodeableObject_Delete(encType, &request);
     }
 
     status = SOPC_EncodeableObject_Create(&OpcUa_ServiceFault_EncodeableType, &msg);

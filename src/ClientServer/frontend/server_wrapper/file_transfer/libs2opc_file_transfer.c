@@ -748,9 +748,10 @@ static SOPC_FileType* FileType_Dict_Get(const SOPC_NodeId* objectId, bool* found
  */
 static void FileType_Free(uintptr_t value)
 {
-    if (NULL != (void*) value)
+    SOPC_FileType* pFile = (SOPC_FileType*) value;
+    if (NULL != pFile)
     {
-        FileType_Delete((SOPC_FileType**) &value);
+        FileType_Delete(&pFile);
     }
 }
 
