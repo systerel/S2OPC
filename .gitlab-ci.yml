@@ -98,16 +98,35 @@ stages:
   - analyses
   - doc
 
+# Jobs are interruptible by default: when a new commit is pushed on a MR / feature branch,
+# the running jobs of the previous (now obsolete) pipeline are cancelled to free runners.
+# Jobs with side effects outside of GitLab (publication, upload, external trigger) set "interruptible: false".
+default:
+  interruptible: true
+
 # Avoid to run 2 pipelines in case of MR
 # (1 for branch and 1 for MR)
+# Auto-cancel of obsolete pipelines only applies to MR and feature branch pipelines:
+# master (post-merge results kept for each commit), scheduled, manual (web) and tag pipelines are never cancelled.
 workflow:
+  auto_cancel:
+    on_new_commit: interruptible
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      auto_cancel:
+        on_new_commit: none
     - if: '$CI_PIPELINE_SOURCE == "web"'
+      auto_cancel:
+        on_new_commit: none
     - if: "$CI_COMMIT_TAG"
+      auto_cancel:
+        on_new_commit: none
     - if: "$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS"
       when: never
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      auto_cancel:
+        on_new_commit: none
     - if: "$CI_COMMIT_BRANCH"
 
 .zephyr-job: &zephyr_job
@@ -501,6 +520,7 @@ build-rpi:
 
 build-linux64-coverity:
   stage: build
+  interruptible: false # uploads the analysis to scan.coverity.com
   image: registry.gitlab.com/systerel/s2opc/coverity@sha256:d06e79266e5a2e632ac99095a0159fcdb026aada3f15f1e830f39561a7fac20a # digest of coverity:2.1
   needs: []
   script: |-
@@ -873,6 +893,7 @@ test-faulty-packets:
 
 windows-appveyor:
   stage: build-others
+  interruptible: false # triggers an external AppVeyor build (not cancelled with the job)
   image: cicirello/pyaction@sha256:517e2da3470e3c6d97f37cf429255c46f3b4c43116a9f04e8cf448a008a4f31b # digest of cicirello/pyaction:3.14.2
   needs: []
   script:
@@ -946,6 +967,7 @@ sonar-analysis:
 pages:
   <<: *build_linux
   stage: doc
+  interruptible: false # publishes the documentation
   dependencies: []
   rules:
     - if: "$WITH_DOC != null"

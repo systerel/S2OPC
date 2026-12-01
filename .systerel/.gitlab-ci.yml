@@ -108,16 +108,35 @@ stages:
   - analyses
   - doc
 
+# Jobs are interruptible by default: when a new commit is pushed on a MR / feature branch,
+# the running jobs of the previous (now obsolete) pipeline are cancelled to free runners.
+# Jobs with side effects (publication, hardware flashing) set "interruptible: false".
+default:
+  interruptible: true
+
 # Avoid to run 2 pipelines in case of MR
 # (1 for branch and 1 for MR)
+# Auto-cancel of obsolete pipelines only applies to MR and feature branch pipelines:
+# master (post-merge results kept for each commit), scheduled, manual (web) and tag pipelines are never cancelled.
 workflow:
+  auto_cancel:
+    on_new_commit: interruptible
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      auto_cancel:
+        on_new_commit: none
     - if: '$CI_PIPELINE_SOURCE == "web"'
+      auto_cancel:
+        on_new_commit: none
     - if: '$CI_COMMIT_TAG'
+      auto_cancel:
+        on_new_commit: none
     - if: '$CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS'
       when: never
+    - if: '$CI_COMMIT_BRANCH == "master"'
+      auto_cancel:
+        on_new_commit: none
     - if: '$CI_COMMIT_BRANCH'
 
 .pikeos-job: &pikeos_job
@@ -202,6 +221,7 @@ hil-build-freertos:
 
 hil-test:
   stage: hil-test
+  interruptible: false # flashes the HIL boards: do not interrupt
   needs: [hil-build-zephyr, hil-build-freertos]
   tags:
       - hil
@@ -970,6 +990,7 @@ coverage-analysis:
 pages:
   <<: *build_linux
   stage: doc
+  interruptible: false # publishes the documentation
   dependencies: []
   rules:
     - if: "$WITH_DOC != null"
