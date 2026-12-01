@@ -610,10 +610,10 @@ uint64_t TrustList_GetPosition(const SOPC_TrustListContext* pTrustList)
 {
     SOPC_ASSERT(NULL != pTrustList);
 
-    uint64_t pos = 0;
+    uint32_t pos = 0;
     if (NULL != pTrustList->opnCtx.pTrustListEncoded)
     {
-        SOPC_ReturnStatus status = SOPC_Buffer_GetPosition(pTrustList->opnCtx.pTrustListEncoded, (uint32_t*) &pos);
+        SOPC_ReturnStatus status = SOPC_Buffer_GetPosition(pTrustList->opnCtx.pTrustListEncoded, &pos);
         SOPC_ASSERT(SOPC_STATUS_OK == status);
     }
     return pos;

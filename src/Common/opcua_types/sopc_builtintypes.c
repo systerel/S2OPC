@@ -4454,8 +4454,9 @@ SOPC_ReturnStatus SOPC_Variant_Copy(SOPC_Variant* dest, const SOPC_Variant* src)
                                                                         (int32_t) matrixLength, copyFunction);
                             if (SOPC_STATUS_OK != status)
                             {
+                                int32_t matrixLength32 = (int32_t) matrixLength;
                                 ClearToVariantArrayBuiltInType(src->BuiltInTypeId, &dest->Value.Matrix.Content,
-                                                               (int32_t*) &matrixLength,
+                                                               &matrixLength32,
                                                                GetBuiltInTypeClearFunction(src->BuiltInTypeId));
                                 SOPC_Free(dest->Value.Matrix.ArrayDimensions);
                                 dest->Value.Matrix.ArrayDimensions = NULL;
@@ -5105,8 +5106,9 @@ void SOPC_Variant_Clear(SOPC_Variant* variant)
                 }
                 if (false == error)
                 {
+                    int32_t matrixLength32 = (int32_t) matrixLength;
                     ClearToVariantArrayBuiltInType(variant->BuiltInTypeId, &variant->Value.Matrix.Content,
-                                                   (int32_t*) &matrixLength, clearFunction);
+                                                   &matrixLength32, clearFunction);
                     variant->Value.Matrix.Dimensions = 0;
                 }
                 break;

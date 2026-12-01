@@ -346,12 +346,14 @@ static bool start_user_password_configuration(struct parse_context_t* ctx, const
         return false;
     }
 
-    SOPC_ReturnStatus status = SOPC_strtouint32_t(attr_val, (uint32_t*) &ctx->hashIterationCount, 10, '\0');
+    uint32_t parsed_val = 0;
+    SOPC_ReturnStatus status = SOPC_strtouint32_t(attr_val, &parsed_val, 10, '\0');
     if (SOPC_STATUS_OK != status)
     {
         LOG_XML_ERROR(ctx->helper_ctx.parser, "iteration count is not an integer");
         return false;
     }
+    ctx->hashIterationCount = parsed_val;
 
     if (0 == ctx->hashIterationCount)
     {
@@ -366,12 +368,13 @@ static bool start_user_password_configuration(struct parse_context_t* ctx, const
         return false;
     }
 
-    status = SOPC_strtouint32_t(attr_val, (uint32_t*) &ctx->hashLength, 10, '\0');
+    status = SOPC_strtouint32_t(attr_val, &parsed_val, 10, '\0');
     if (SOPC_STATUS_OK != status)
     {
         LOG_XML_ERROR(ctx->helper_ctx.parser, "hash length is not an integer");
         return false;
     }
+    ctx->hashLength = parsed_val;
 
     attr_val = SOPC_HelperExpat_GetAttr(&ctx->helper_ctx, "salt_length", attrs);
     if (NULL == attr_val)
@@ -380,12 +383,13 @@ static bool start_user_password_configuration(struct parse_context_t* ctx, const
         return false;
     }
 
-    status = SOPC_strtouint32_t(attr_val, (uint32_t*) &ctx->saltLength, 10, '\0');
+    status = SOPC_strtouint32_t(attr_val, &parsed_val, 10, '\0');
     if (SOPC_STATUS_OK != status)
     {
         LOG_XML_ERROR(ctx->helper_ctx.parser, "salt length is not an integer");
         return false;
     }
+    ctx->saltLength = parsed_val;
 
     return true;
 }
