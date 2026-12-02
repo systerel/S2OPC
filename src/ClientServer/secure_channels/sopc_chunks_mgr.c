@@ -1523,9 +1523,10 @@ static bool SC_Chunks_VerifyMsgSignature(SOPC_SecureConnection* scConnection,
 
         if (status == SOPC_STATUS_OK)
         {
-            if (buffer->length < signatureSize)
+            if (buffer->length < signatureSize || buffer->length - signatureSize < buffer->position)
             {
                 status = SOPC_STATUS_INVALID_PARAMETERS;
+                *errorReason = "Invalid signature position";
             }
             else
             {
@@ -1559,9 +1560,10 @@ static bool SC_Chunks_VerifyMsgSignature(SOPC_SecureConnection* scConnection,
 
         if (status == SOPC_STATUS_OK)
         {
-            if (buffer->length < signatureSize)
+            if (buffer->length < signatureSize || buffer->length - signatureSize < buffer->position)
             {
                 status = SOPC_STATUS_INVALID_PARAMETERS;
+                *errorReason = "Invalid signature position";
             }
             else
             {
