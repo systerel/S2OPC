@@ -512,10 +512,13 @@ SOPC_ReturnStatus SOPC_CryptoProvider_AsymmetricGetLength_Decryption(const SOPC_
     if (SOPC_STATUS_OK != SOPC_CryptoProvider_AsymmetricGetLength_Msgs(pProvider, pKey, &lenCiph, &lenPlain))
         return SOPC_STATUS_NOK;
 
+    // Ciphertext length shall be a multiple of the ciphertext block size
+    if (0 == lenCiph || 0 != (lengthIn % lenCiph))
+    {
+        return SOPC_STATUS_INVALID_PARAMETERS;
+    }
     // Calculates the number of messages
     nMsgs = lengthIn / lenCiph;
-    if ((lengthIn % lenCiph) > 0)
-        ++nMsgs;
 
     // Deduces the output length
     *pLengthOut = nMsgs * lenPlain;
