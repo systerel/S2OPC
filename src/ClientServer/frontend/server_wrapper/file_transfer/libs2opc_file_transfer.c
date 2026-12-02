@@ -455,7 +455,7 @@ static void FileType_Initialize(SOPC_FileType* file)
     {
         file->handle = FT_INVALID_HANDLE_VALUE;
         file->pNodeId = NULL;
-        file->mode = 0;
+        file->mode = FT_INVALID_OPEN_MODE;
         file->pTmpFileContent = NULL;
         file->pPermFileContent = NULL;
         for (int i = 0; i < FT_NB_VARIABLE; i++)
@@ -967,6 +967,11 @@ static SOPC_STRONG_INLINE SOPC_StatusCode FileType_OpenCount_Inc_Dec(const SOPC_
     {
         result_code = OpcUa_BadInvalidState;
     }
+    if (SOPC_IsGoodStatus(result_code) &&
+        ((command && UINT16_MAX == dv->Value.Value.Uint16) || (!command && 0 == dv->Value.Value.Uint16)))
+    {
+        result_code = OpcUa_BadInvalidState;
+    }
     if (SOPC_IsGoodStatus(result_code))
     {
         if (command)
@@ -1277,34 +1282,36 @@ static SOPC_StatusCode FileTransfer_Method_Open(const SOPC_CallContext* callCont
         }
     }
 
-    // Increment OpenCount
-    result_code = FileType_OpenCount_Inc_Dec(callContextPtr, file, true);
-    // Write Size
-    if (SOPC_IsGoodStatus(result_code))
+    // Prepare the handle and output argument before incrementing OpenCount.
+    SOPC_FileHandle handle = GenerateRandomHandle();
+    if (FT_INVALID_HANDLE_VALUE == handle)
     {
-        result_code = OpcUa_BadUnexpectedError;
-        if (file->pTmpFileContent != NULL)
-        {
-            result_code = FileType_WriteSizeWithStatus(callContextPtr, file, (uint64_t) file->pTmpFileContent->length,
-                                                       SOPC_GoodGenericStatus);
-        }
+        return OpcUa_BadUnexpectedError;
+    }
+    SOPC_Variant* pVariant = SOPC_Variant_Create();
+    if (NULL == pVariant)
+    {
+#ifdef FILE_TRANSFER_LOG
+        SOPC_Logger_TraceError(SOPC_LOG_MODULE_CLIENTSERVER,
+                               "FileTransfer:Method_Open: Unable to create output variant");
+#endif
+        return OpcUa_BadUnexpectedError;
     }
 
-    // Output
+    // Write Size before incrementing OpenCount to avoid a count increment on failure.
+    result_code = OpcUa_BadUnexpectedError;
+    if (file->pTmpFileContent != NULL)
+    {
+        result_code = FileType_WriteSizeWithStatus(callContextPtr, file, (uint64_t) file->pTmpFileContent->length,
+                                                   SOPC_GoodGenericStatus);
+    }
     if (SOPC_IsGoodStatus(result_code))
     {
-        // Generate a file handle
-        SOPC_FileHandle handle = GenerateRandomHandle();
-        // Set output arguments
-        SOPC_Variant* pVariant = SOPC_Variant_Create();
-        if (NULL == pVariant)
-        {
-#ifdef FILE_TRANSFER_LOG
-            SOPC_Logger_TraceError(SOPC_LOG_MODULE_CLIENTSERVER,
-                                   "FileTransfer:Method_Open: Unable to create output variant status = %d", status);
-#endif
-            return OpcUa_BadUnexpectedError;
-        }
+        result_code = FileType_OpenCount_Inc_Dec(callContextPtr, file, true);
+    }
+
+    if (SOPC_IsGoodStatus(result_code))
+    {
         pVariant->ArrayType = SOPC_VariantArrayType_SingleValue;
         pVariant->BuiltInTypeId = SOPC_UInt32_Id;
         pVariant->Value.Uint32 = handle;
@@ -1314,6 +1321,10 @@ static SOPC_StatusCode FileTransfer_Method_Open(const SOPC_CallContext* callCont
         // Internal save of file handle and mode
         file->handle = handle;
         file->mode = mode;
+    }
+    else
+    {
+        SOPC_Variant_Delete(pVariant);
     }
     return result_code;
 }
@@ -1359,7 +1370,7 @@ static SOPC_StatusCode FileTransfer_Method_Close(const SOPC_CallContext* callCon
     SOPC_FileHandle handle = inputArgs[0].Value.Uint32;
 
     // Check handle
-    if (handle != file->handle)
+    if (FT_INVALID_HANDLE_VALUE == handle || handle != file->handle)
     {
         return OpcUa_BadInvalidArgument;
     }
@@ -1418,8 +1429,9 @@ static SOPC_StatusCode FileTransfer_Method_Close(const SOPC_CallContext* callCon
         }
     }
 
-    // Close file handle
-    file->handle = 0;
+    // Close file handle and reset the open mode
+    file->handle = FT_INVALID_HANDLE_VALUE;
+    file->mode = FT_INVALID_OPEN_MODE;
 
     // Decrement OpenCount
     result_code = FileType_OpenCount_Inc_Dec(callContextPtr, file, false);
@@ -1481,7 +1493,7 @@ static SOPC_StatusCode FileTransfer_Method_Read(const SOPC_CallContext* callCont
     }
 
     // Check handle/mode
-    if (handle != file->handle)
+    if (FT_INVALID_HANDLE_VALUE == handle || handle != file->handle)
     {
         return OpcUa_BadInvalidArgument;
     }
@@ -1567,7 +1579,7 @@ static SOPC_StatusCode FileTransfer_Method_Write(const SOPC_CallContext* callCon
     SOPC_ByteString bs_data = inputArgs[1].Value.Bstring;
 
     // Check handle/mode
-    if (handle != file->handle)
+    if (FT_INVALID_HANDLE_VALUE == handle || handle != file->handle)
     {
         return OpcUa_BadInvalidArgument;
     }
@@ -1637,7 +1649,7 @@ static SOPC_StatusCode FileTransfer_Method_GetPos(const SOPC_CallContext* callCo
     SOPC_FileHandle handle = inputArgs[0].Value.Uint32;
 
     // Check handle
-    if (handle != file->handle)
+    if (FT_INVALID_HANDLE_VALUE == handle || handle != file->handle)
     {
         return OpcUa_BadInvalidArgument;
     }
@@ -1714,7 +1726,7 @@ static SOPC_StatusCode FileTransfer_Method_SetPos(const SOPC_CallContext* callCo
     uint64_t position_u64 = inputArgs[1].Value.Uint64;
 
     // Check handle
-    if (handle != file->handle)
+    if (FT_INVALID_HANDLE_VALUE == handle || handle != file->handle)
     {
         return OpcUa_BadInvalidArgument;
     }
