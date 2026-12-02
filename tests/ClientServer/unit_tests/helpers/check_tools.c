@@ -5106,6 +5106,14 @@ START_TEST(test_ua_variant_set_range_matrix)
                                            2, // shall have exact second dimension range length
                                            "3:4,1:3", (const char*[]){"this", "is", "a", "lone", "stwoence"}, 5);
 
+    // Source array is shorter than the first range dimension
+    test_ua_variant_set_range_array_helper((const char*[]){"hello", "world"}, 2, (const char*[]){"ab"}, 1, "0:1,0:1",
+                                           NULL, 0);
+
+    // Source array is longer than the first range dimension
+    test_ua_variant_set_range_array_helper((const char*[]){"hello", "world"}, 2, (const char*[]){"ab", "cd", "ef"}, 3,
+                                           "0:1,0:1", NULL, 0);
+
     // invalid set range if complete write is not possible
     test_ua_variant_set_range_matrix_helper(
         (const char**[]){(const char*[]){"hello", "world"}, (const char*[]){"phone", "home"}}, (size_t[]){2, 2},

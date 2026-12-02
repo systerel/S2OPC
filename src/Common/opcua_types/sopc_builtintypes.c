@@ -6569,6 +6569,12 @@ static SOPC_ReturnStatus set_range_matrix_on_string_array(SOPC_Variant* dst,
     }
     const uint32_t array_end_index = range->dimensions[0].end;
     const uint32_t array_length = array_end_index - range->dimensions[0].start + 1;
+    /* The source array length shall match the number of elements
+     * selected by the first range dimension. */
+    if (src->Value.Array.Length <= 0 || (uint32_t) src->Value.Array.Length != array_length)
+    {
+        return SOPC_STATUS_INVALID_PARAMETERS;
+    }
     SOPC_ReturnStatus status = SOPC_STATUS_OK;
     // First range dimension limit the strings concerned in the string array
     for (uint32_t i = 0; i < array_length && SOPC_STATUS_OK == status; i++)
@@ -6594,7 +6600,7 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
     SOPC_ASSERT(numRanges->n_dimensions > 1);
     if (numRanges->n_dimensions > INT32_MAX)
     {
-        return false;
+        return SOPC_STATUS_INVALID_PARAMETERS;
     }
 
     if (src->ArrayType == SOPC_VariantArrayType_Array && 2 == numRanges->n_dimensions)
@@ -6607,9 +6613,11 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
         return SOPC_STATUS_NOK;
     }
 
-    if (NULL == dst->Value.Matrix.ArrayDimensions)
+    if (src->Value.Matrix.Dimensions != (int32_t) numRanges->n_dimensions ||
+        dst->Value.Matrix.Dimensions != (int32_t) numRanges->n_dimensions ||
+        NULL == src->Value.Matrix.ArrayDimensions || NULL == dst->Value.Matrix.ArrayDimensions)
     {
-        return SOPC_STATUS_NOK;
+        return SOPC_STATUS_INVALID_PARAMETERS;
     }
 
     SOPC_EncodeableObject_PfnCopy* copyFunction = GetBuiltInTypeCopyFunction(src->BuiltInTypeId);
@@ -6693,7 +6701,7 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
 
 SOPC_ReturnStatus SOPC_Variant_SetRange(SOPC_Variant* dst, const SOPC_Variant* src, const SOPC_NumericRange* range)
 {
-    if (dst->BuiltInTypeId != src->BuiltInTypeId)
+    if (dst->BuiltInTypeId != src->BuiltInTypeId || dst->ArrayType != src->ArrayType)
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
