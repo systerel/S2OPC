@@ -15,6 +15,10 @@ environment:
     APPVEYOR_SAVE_CACHE_ON_ERROR: true
     matrix:
         - PYTHON: "C:\\Python314-x64"
+        # MSVC LTO build (ALL_BUILDS pipelines only): job of its own, with its own time limit,
+        # as the LTO code generation of each sample does not fit in the time limit of the job above
+        - PYTHON: "C:\\Python314-x64"
+          LTO_BUILD: "1"
 image:
     - Visual Studio 2022
 
@@ -315,23 +319,43 @@ test_script:
         cmake -DWITH_PYS2OPC=%WITH_PYS2OPC% -DPYS2OPC_WHEEL_NAME=%PYS2OPC_WHEEL_NAME% -DS2OPC_CLIENTSERVER_ONLY=%S2OPC_CLIENTSERVER_ONLY% -DS2OPC_EVENT_MANAGEMENT=%S2OPC_EVENT_MANAGEMENT% -DCMAKE_PREFIX_PATH=%LIBS_DIRS% -DPython3_EXECUTABLE=%PYTHON%\python.exe .. -G %VS_VERSION%
         cmake --build . --target pys2opc_wheel --config %CONFIG%
 
-    # ALL_BUILDS pipelines only (variable forwarded by the GitLab windows-appveyor job):
-    # check that S2OPC builds with Link-Time Optimization (MSVC /GL + /LTCG), static libraries and samples, no tests
-    - |-
-        set BUILD_DIR=build_lto
-        set S2OPC_INSTALL=%ROOT_DIR%\install_lto
-        set CONFIG=Release
-        set BUILD_SHARED_LIBS=off
-        set ENABLE_TESTING=off
-        set ENABLE_SAMPLES=on
-        set WITH_PYS2OPC=off
-        set CMAKE_INTERPROCEDURAL_OPTIMIZATION=on
-    - cd %ROOT_DIR%
-    - "if defined ALL_BUILDS (.\\build_s2opc.bat) else (echo ALL_BUILDS not set, MSVC LTO build skipped)"
-    # Check that LTO was actually applied: whole program optimization enabled in the generated project
-    - if defined ALL_BUILDS (findstr /C:"<WholeProgramOptimization>true</WholeProgramOptimization>" %ROOT_DIR%\build_lto\src\Common\s2opc_common.vcxproj)
-
 build: off
+
+# Specific configuration of the MSVC LTO build job (LTO_BUILD), other sections are inherited
+for:
+    - matrix:
+          only:
+              - LTO_BUILD: "1"
+      # ALL_BUILDS pipelines only (variable forwarded by the GitLab windows-appveyor job)
+      init:
+          - if not defined ALL_BUILDS appveyor exit
+      # Check that S2OPC builds with Link-Time Optimization (MSVC /GL + /LTCG), static libraries and samples, no tests
+      test_script:
+          - set ROOT_DIR=%APPVEYOR_BUILD_FOLDER%
+          - set MBEDTLS_DIR=%DEPS_DIR%\mbedtls-%MBEDTLS_VERSION%
+          - set EXPAT_FILE_NAME=R_%EXPAT_VERSION:.=_%
+          - set EXPAT_DIR=%DEPS_DIR%\libexpat-%EXPAT_FILE_NAME%\expat
+          - set PAHO_DIR=%DEPS_DIR%\paho.mqtt.c-%PAHO_VERSION%
+          - set VS_VERSION="Visual Studio 17 2022"
+          - set S2OPC_EVENT_MANAGEMENT=on
+          - set S2OPC_HAS_AUDITING=on
+          - set BUILD_DIR=build_lto
+          - set S2OPC_INSTALL=%ROOT_DIR%\install_lto
+          - set CONFIG=Release
+          - set BUILD_SHARED_LIBS=off
+          - set ENABLE_TESTING=off
+          - set ENABLE_SAMPLES=on
+          - set WITH_PYS2OPC=off
+          - set CMAKE_INTERPROCEDURAL_OPTIMIZATION=on
+          - cd %ROOT_DIR%
+          - .\build_s2opc.bat
+          # Check that LTO was actually applied: whole program optimization enabled in the generated project
+          - findstr /C:"<WholeProgramOptimization>true</WholeProgramOptimization>" %ROOT_DIR%\build_lto\src\Common\s2opc_common.vcxproj
+      artifacts:
+          - path: build_lto\bin
+            name: LTO_Binaries
+            type: zip
+      on_failure: []
 
 artifacts:
     - path: build\bin
