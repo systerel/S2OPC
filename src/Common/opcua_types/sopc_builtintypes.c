@@ -5828,15 +5828,15 @@ static bool has_range_matrix(const SOPC_Variant* variant, const SOPC_NumericRang
     bool has_range = true;
     int32_t n_dimensions = (int32_t) range->n_dimensions;
 
-    if (variant->ArrayType == SOPC_VariantArrayType_Array && 2 == range->n_dimensions)
+    if (SOPC_VariantArrayType_Array == variant->ArrayType && 2 == range->n_dimensions)
     {
         SOPC_String* strArray = NULL;
         // Dereferencing 2-dimension array is allowed for strings and bytestrings
-        if (variant->BuiltInTypeId == SOPC_String_Id)
+        if (SOPC_String_Id == variant->BuiltInTypeId)
         {
             strArray = variant->Value.Array.Content.StringArr;
         }
-        else if (variant->BuiltInTypeId == SOPC_ByteString_Id)
+        else if (SOPC_ByteString_Id == variant->BuiltInTypeId)
         {
             strArray = variant->Value.Array.Content.BstringArr;
         }
@@ -5855,7 +5855,7 @@ static bool has_range_matrix(const SOPC_Variant* variant, const SOPC_NumericRang
     }
     else
     {
-        if (variant->ArrayType != SOPC_VariantArrayType_Matrix)
+        if (SOPC_VariantArrayType_Matrix != variant->ArrayType)
         {
             return false;
         }
@@ -6470,21 +6470,21 @@ static SOPC_ReturnStatus set_range_array(SOPC_Variant* dst, const SOPC_Variant* 
     SOPC_ASSERT(dst->BuiltInTypeId == src->BuiltInTypeId);
     SOPC_ASSERT(range->n_dimensions == 1);
 
-    if (src->ArrayType == SOPC_VariantArrayType_SingleValue)
+    if (SOPC_VariantArrayType_SingleValue == src->ArrayType)
     {
         // Dereferencing scalars is allowed for strings and bytestrings
-        if (src->BuiltInTypeId == SOPC_String_Id)
+        if (SOPC_String_Id == src->BuiltInTypeId)
         {
             return set_range_string(&dst->Value.String, &src->Value.String, &range->dimensions[0]);
         }
-        else if (src->BuiltInTypeId == SOPC_ByteString_Id)
+        else if (SOPC_ByteString_Id == src->BuiltInTypeId)
         {
             return set_range_string(&dst->Value.Bstring, &src->Value.Bstring, &range->dimensions[0]);
         }
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
 
-    if (src->ArrayType != SOPC_VariantArrayType_Array)
+    if (SOPC_VariantArrayType_Array != src->ArrayType)
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
@@ -6518,37 +6518,32 @@ static SOPC_ReturnStatus set_range_array(SOPC_Variant* dst, const SOPC_Variant* 
      * but since we will do partial modification (to be cleared) on it we need to change that.
      * Make the variant "clearable" by copying itself before the partial modification.
      */
+    SOPC_ReturnStatus status = SOPC_STATUS_OK;
     if (dst->DoNotClear)
     {
         SOPC_Variant tmp;
         SOPC_Variant_Initialize(&tmp);
-        SOPC_ReturnStatus status = SOPC_Variant_Copy(&tmp, dst);
-        if (status != SOPC_STATUS_OK)
+        status = SOPC_Variant_Copy(&tmp, dst);
+        if (SOPC_STATUS_OK == status)
         {
-            return status;
+            *dst = tmp;
         }
-        *dst = tmp;
     }
 
     // Untyped pointer to the source array data at the correct offset
     const uint8_t* src_i = *((const uint8_t* const*) &src->Value.Array.Content);
     uint8_t* dst_i = *((uint8_t**) &dst->Value.Array.Content) + start * type_size;
 
-    for (uint32_t i = 0; i < (end - start + 1); ++i)
+    for (uint32_t i = 0; i < (end - start + 1) && SOPC_STATUS_OK == status; ++i)
     {
         clearFunction(dst_i);
-        SOPC_ReturnStatus status = copyFunction(dst_i, src_i);
-
-        if (status != SOPC_STATUS_OK)
-        {
-            return status;
-        }
+        status = copyFunction(dst_i, src_i);
 
         src_i += type_size;
         dst_i += type_size;
     }
 
-    return SOPC_STATUS_OK;
+    return status;
 }
 
 /*
@@ -6583,12 +6578,12 @@ static SOPC_ReturnStatus set_range_matrix_on_string_array(SOPC_Variant* dst,
 
     SOPC_String* dstStrings = NULL;
     const SOPC_String* srcStrings = NULL;
-    if (dst->BuiltInTypeId == SOPC_String_Id)
+    if (SOPC_String_Id == dst->BuiltInTypeId)
     {
         dstStrings = dst->Value.Array.Content.StringArr;
         srcStrings = src->Value.Array.Content.StringArr;
     }
-    else if (dst->BuiltInTypeId == SOPC_ByteString_Id)
+    else if (SOPC_ByteString_Id == dst->BuiltInTypeId)
     {
         dstStrings = dst->Value.Array.Content.BstringArr;
         srcStrings = src->Value.Array.Content.BstringArr;
@@ -6637,7 +6632,7 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
         return set_range_matrix_on_string_array(dst, src, numRanges);
     }
 
-    if (src->ArrayType != SOPC_VariantArrayType_Matrix || dst->ArrayType != SOPC_VariantArrayType_Matrix)
+    if (SOPC_VariantArrayType_Matrix != src->ArrayType || SOPC_VariantArrayType_Matrix != dst->ArrayType)
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
@@ -6648,33 +6643,6 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
         NULL == src->Value.Matrix.ArrayDimensions || NULL == dst->Value.Matrix.ArrayDimensions)
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
-    }
-
-    SOPC_EncodeableObject_PfnCopy* copyFunction = GetBuiltInTypeCopyFunction(src->BuiltInTypeId);
-    SOPC_EncodeableObject_PfnClear* clearFunction = GetBuiltInTypeClearFunction(src->BuiltInTypeId);
-
-    if (NULL == copyFunction || NULL == clearFunction)
-    {
-        return SOPC_STATUS_NOK;
-    }
-
-    const size_t type_size = size_of_builtin_type(src->BuiltInTypeId);
-
-    /* Note: fix to ensure we will free the variant content at the end.
-     * If the variant was a static definition it has DoNotClear flag
-     * but since we will do partial modification (to be cleared) on it we need to change that.
-     * Make the variant "clearable" by copying itself before the partial modification.
-     */
-    if (dst->DoNotClear)
-    {
-        SOPC_Variant tmp;
-        SOPC_Variant_Initialize(&tmp);
-        SOPC_ReturnStatus status = SOPC_Variant_Copy(&tmp, dst);
-        if (status != SOPC_STATUS_OK)
-        {
-            return status;
-        }
-        *dst = tmp;
     }
 
     /* Check constraints */
@@ -6697,12 +6665,38 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
         }
     }
 
+    SOPC_EncodeableObject_PfnCopy* copyFunction = GetBuiltInTypeCopyFunction(src->BuiltInTypeId);
+    SOPC_EncodeableObject_PfnClear* clearFunction = GetBuiltInTypeClearFunction(src->BuiltInTypeId);
+
+    if (NULL == copyFunction || NULL == clearFunction)
+    {
+        return SOPC_STATUS_NOK;
+    }
+
+    const size_t type_size = size_of_builtin_type(src->BuiltInTypeId);
+
+    /* Note: fix to ensure we will free the variant content at the end.
+     * If the variant was a static definition it has DoNotClear flag
+     * but since we will do partial modification (to be cleared) on it we need to change that.
+     * Make the variant "clearable" by copying itself before the partial modification.
+     */
+    SOPC_ReturnStatus status = SOPC_STATUS_OK;
+    if (dst->DoNotClear)
+    {
+        SOPC_Variant tmp;
+        SOPC_Variant_Initialize(&tmp);
+        status = SOPC_Variant_Copy(&tmp, dst);
+        if (SOPC_STATUS_OK == status)
+        {
+            *dst = tmp;
+        }
+    }
+
     /* Compute corresponding flattened ranges that shall be applied to flattened destination array */
     SOPC_FlattenedRanges franges = {.n_ranges = 0, .ranges = NULL};
-    SOPC_ReturnStatus status = flatten_matrix_numeric_ranges(dst, numRanges, &franges);
-    if (SOPC_STATUS_OK != status)
+    if (SOPC_STATUS_OK == status)
     {
-        return status;
+        status = flatten_matrix_numeric_ranges(dst, numRanges, &franges);
     }
 
     // Untyped pointer to the source array data at the correct offset
@@ -6731,6 +6725,11 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
 
 SOPC_ReturnStatus SOPC_Variant_SetRange(SOPC_Variant* dst, const SOPC_Variant* src, const SOPC_NumericRange* range)
 {
+    if (NULL == dst || NULL == src || NULL == range)
+    {
+        return SOPC_STATUS_INVALID_PARAMETERS;
+    }
+
     if (dst->BuiltInTypeId != src->BuiltInTypeId || dst->ArrayType != src->ArrayType)
     {
         return SOPC_STATUS_INVALID_PARAMETERS;

@@ -1168,7 +1168,7 @@ static constants_statuscodes_bs__t_StatusCode_i set_value_indexed_helper(SOPC_Va
     bool has_range = false;
     SOPC_ReturnStatus status = SOPC_Variant_HasRange(node_value, range, true, &has_range);
 
-    if (status != SOPC_STATUS_OK)
+    if (SOPC_STATUS_OK != status)
     {
         return constants_statuscodes_bs__e_sc_bad_index_range_invalid;
     }
@@ -1178,25 +1178,29 @@ static constants_statuscodes_bs__t_StatusCode_i set_value_indexed_helper(SOPC_Va
         return constants_statuscodes_bs__e_sc_bad_index_range_no_data;
     }
 
+    constants_statuscodes_bs__t_StatusCode_i sc = constants_statuscodes_bs__e_sc_ok;
+    // If an error occurs, the caller clears previous_value
     status = SOPC_Variant_Copy(previous_value, node_value);
 
-    if (status != SOPC_STATUS_OK)
+    if (SOPC_STATUS_OK != status)
     {
-        return constants_statuscodes_bs__e_sc_bad_out_of_memory;
+        sc = constants_statuscodes_bs__e_sc_bad_out_of_memory;
+    }
+    else
+    {
+        status = SOPC_Variant_SetRange(node_value, new_value, range);
+
+        if (SOPC_STATUS_INVALID_PARAMETERS == status)
+        {
+            sc = constants_statuscodes_bs__e_sc_bad_index_range_data_mismatch;
+        }
+        else if (SOPC_STATUS_OK != status)
+        {
+            sc = util_return_status__C_to_status_code_B(status);
+        }
     }
 
-    status = SOPC_Variant_SetRange(node_value, new_value, range);
-
-    if (SOPC_STATUS_INVALID_PARAMETERS == status)
-    {
-        return constants_statuscodes_bs__e_sc_bad_index_range_data_mismatch;
-    }
-    else if (SOPC_STATUS_OK != status)
-    {
-        return util_return_status__C_to_status_code_B(status);
-    }
-
-    return constants_statuscodes_bs__e_sc_ok;
+    return sc;
 }
 
 static constants_statuscodes_bs__t_StatusCode_i set_value_indexed(SOPC_Variant* node_value,

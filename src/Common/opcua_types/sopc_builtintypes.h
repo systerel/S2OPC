@@ -1338,8 +1338,8 @@ SOPC_ReturnStatus SOPC_Variant_GetRange(SOPC_Variant* dst, const SOPC_Variant* s
  * \param          range The range of \p dst to write
  *
  * \return SOPC_STATUS_OK in case of success,
- *         SOPC_STATUS_INVALID_PARAMETERS if \p src does not match \p range (built-in type, array type,
- *         number of dimensions or lengths), in which case \p dst is not modified,
+ *         SOPC_STATUS_INVALID_PARAMETERS if a parameter is NULL or if \p src does not match \p range
+ *         (built-in type, array type, number of dimensions or lengths), in which case \p dst is not modified,
  *         another error status otherwise (\p dst can be partially modified).
  */
 SOPC_ReturnStatus SOPC_Variant_SetRange(SOPC_Variant* dst, const SOPC_Variant* src, const SOPC_NumericRange* range);
