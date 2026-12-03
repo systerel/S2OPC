@@ -2051,6 +2051,7 @@ static bool SC_ServerTransition_ScInit_To_ScConnecting(SOPC_SecureConnection* sc
         {
             scConnection->secureChannelConfigIdx = idx;
             scConnection->clientCertificate = scConnection->serverAsymmSecuInfo.clientCertificate;
+            scConnection->serverAsymmSecuInfo.clientCertificate = NULL;
         }
 
         if (!result && NULL != nconfig)
@@ -2064,6 +2065,11 @@ static bool SC_ServerTransition_ScInit_To_ScConnecting(SOPC_SecureConnection* sc
     if (result)
     {
         scConnection->state = SECURE_CONNECTION_STATE_SC_CONNECTING;
+        // Clear the temporary security info recorded by chunks manager (certificate moved to clientCertificate).
+        // On failure keep it for the audit event: the caller closes the connection and SC_CloseConnection frees it.
+        scConnection->serverAsymmSecuInfo.securityPolicyUri = NULL;
+        scConnection->serverAsymmSecuInfo.validSecurityModes = 0;
+        scConnection->serverAsymmSecuInfo.isSecureModeActive = false;
     }
     else
     {
@@ -2072,11 +2078,6 @@ static bool SC_ServerTransition_ScInit_To_ScConnecting(SOPC_SecureConnection* sc
     }
 
     SOPC_EncodeableObject_Delete(&OpcUa_OpenSecureChannelRequest_EncodeableType, (void**) &opnReq);
-    // Clear the temporary security info recorded by chunks manager
-    scConnection->serverAsymmSecuInfo.clientCertificate = NULL;
-    scConnection->serverAsymmSecuInfo.securityPolicyUri = NULL;
-    scConnection->serverAsymmSecuInfo.validSecurityModes = 0;
-    scConnection->serverAsymmSecuInfo.isSecureModeActive = false;
 
     return result;
 }

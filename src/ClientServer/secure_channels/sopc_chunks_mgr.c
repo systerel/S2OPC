@@ -755,6 +755,22 @@ static bool SC_Chunks_CheckAsymmetricSecurityHeader(SOPC_SecureConnection* scCon
         }
     }
 
+    // Previous OPN request still pending: the SC is not established yet (NULL == clientConfig)
+    // and the state manager has not treated it yet (securityPolicyUri is still set).
+    // securityPolicyUri is tested because clientCertificate is NULL with the security policy None.
+    if (result && scConnection->isServerConnection && NULL == clientConfig &&
+        NULL != scConnection->serverAsymmSecuInfo.securityPolicyUri)
+    {
+        // Keep the temporary security information of the previous request
+        result = false;
+        *errorStatus = OpcUa_BadSecurityChecksFailed;
+
+        SOPC_Logger_TraceError(SOPC_LOG_MODULE_CLIENTSERVER,
+                               "ChunksMgr (asym header): OPN request received while the previous one is pending "
+                               "(epCfgIdx=%" PRIu32 " scCfgIdx=%" PRIu32 ")",
+                               epConfigIdx, scConfigIdx);
+    }
+
     if (result)
     {
         // Decode security policy (Part6: "this value shall not exceed 255 bytes")
