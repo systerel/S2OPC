@@ -65,6 +65,9 @@ struct _SOPC_MonitoredAlarmsGroup
     char** alarm_selectClauses;
     size_t alarm_selectClauses_len;
     size_t alarm_nbEventFilterSelectClauses;
+    // AlarmConditionType event copied for each received event, to avoid building it for each event.
+    // Set before the MI creation and read-only afterwards, so it can be read from any thread.
+    SOPC_Event* alarmEventTemplate;
 };
 
 static SOPC_SLinkedList* monitored_alarm_groups = NULL;
@@ -155,6 +158,8 @@ static OpcUa_CreateMonitoredItemsResponse* create_monitored_item_event(
         }
         else
         {
+            // The group owns the event from now on: SOPC_MonitoredAlarm_ClearAlarmsGroup deletes it
+            maGroup->alarmEventTemplate = alarmEvent;
             nb_select_clauses_alarm = SOPC_Event_GetNbVariables(alarmEvent);
             SOPC_ASSERT(0 < nb_select_clauses_alarm);
             nb_event_filter_select_clauses_total = nb_select_clauses_alarm + 1; /* +1 for ConditionId select clause */
@@ -230,7 +235,6 @@ static OpcUa_CreateMonitoredItemsResponse* create_monitored_item_event(
         createMonItResp = NULL;
     }
 
-    SOPC_Event_Delete(&alarmEvent);
     return createMonItResp;
 }
 
@@ -397,8 +401,9 @@ static void SOPC_MonitoredAlarm_TriggerSubscriptionNotification(const SOPC_Clien
     {
         const OpcUa_EventFieldList* event = &eventList->Events[i];
 
-        // Create SOPC_Event that will be stored in alarm (field lastEvent)
-        SOPC_Event* alarmConditionTypeEvent = SOPC_Event_GetInstanceAlarmConditionType();
+        // Create SOPC_Event that will be stored in alarm (field lastEvent).
+        // No new EventId is generated because the received EventId field replaces it.
+        SOPC_Event* alarmConditionTypeEvent = SOPC_Event_CreateCopy(MAgroup->alarmEventTemplate, false);
         SOPC_ReturnStatus stat = (NULL != alarmConditionTypeEvent) ? SOPC_STATUS_OK : SOPC_STATUS_OUT_OF_MEMORY;
 
         if (SOPC_STATUS_OK == stat && !SOPC_ServiceResponse_CheckResultCountMatches(
@@ -731,6 +736,7 @@ void SOPC_MonitoredAlarm_ClearAlarmsGroup(SOPC_MonitoredAlarmsGroup* group)
         SOPC_Free(group->alarm_selectClauses);
         group->alarm_selectClauses_len = 0;
     }
+    SOPC_Event_Delete(&group->alarmEventTemplate);
 
     // Delete dictionnary of alarms and their content
     if (NULL != group->monitoredAlarms)
