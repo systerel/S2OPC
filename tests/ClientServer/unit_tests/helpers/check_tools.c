@@ -5231,6 +5231,110 @@ START_TEST(test_ua_variant_set_range_scalar_array_mismatch)
 }
 END_TEST
 
+START_TEST(test_ua_variant_set_range_do_not_clear)
+{
+    // The variants are static definitions as in a generated address space, so DoNotClear is set.
+    // Their strings are read-only literals, so the write must copy the destination before it modifies the strings.
+    SOPC_NumericRange* range = NULL;
+    SOPC_Variant* patch = NULL;
+
+    SOPC_Variant scalar = {.DoNotClear = true,
+                           .BuiltInTypeId = SOPC_String_Id,
+                           .ArrayType = SOPC_VariantArrayType_SingleValue,
+                           .Value.String = SOPC_STRING("hello")};
+    SOPC_Variant scalarPatch;
+    SOPC_Variant_Initialize(&scalarPatch);
+    scalarPatch.ArrayType = SOPC_VariantArrayType_SingleValue;
+    scalarPatch.BuiltInTypeId = SOPC_String_Id;
+
+    // If the write is invalid, the destination stays unchanged and static.
+    // The write must check the source before the copy, so an invalid write does not copy the destination.
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_NumericRange_Parse("1:2", &range));
+    copy_string_data(&scalarPatch, "abc");
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_SetRange(&scalar, &scalarPatch, range));
+    ck_assert(scalar.DoNotClear);
+    compare_string_data(&scalar, "hello");
+    SOPC_Variant_Clear(&scalarPatch);
+
+    scalarPatch.ArrayType = SOPC_VariantArrayType_SingleValue;
+    scalarPatch.BuiltInTypeId = SOPC_String_Id;
+    copy_string_data(&scalarPatch, "ab");
+    // Without the copy, the write modifies the read-only literal "hello" and the test crashes (SIGSEGV).
+    // The final clear frees the copy only if DoNotClear is unset, so LeakSanitizer detects a wrong flag.
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_Variant_SetRange(&scalar, &scalarPatch, range));
+    ck_assert(!scalar.DoNotClear);
+    compare_string_data(&scalar, "hablo");
+    SOPC_Variant_Clear(&scalarPatch);
+    SOPC_Variant_Clear(&scalar);
+    SOPC_NumericRange_Delete(range);
+
+    // Write a 2-dimension range on a static String[], which is a compound literal array of read-only literals
+    SOPC_Variant array = {
+        .DoNotClear = true,
+        .BuiltInTypeId = SOPC_String_Id,
+        .ArrayType = SOPC_VariantArrayType_Array,
+        .Value.Array = {2, {.StringArr = (SOPC_String[]){SOPC_STRING("hello"), SOPC_STRING("world")}}}};
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_NumericRange_Parse("0:1,1:2", &range));
+
+    // "c" does not match the 2 selected bytes, so the destination stays unchanged and static
+    patch = create_string_array_variant((const char*[]){"ab", "c"}, 2);
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_SetRange(&array, patch, range));
+    ck_assert(array.DoNotClear);
+    ck_assert_str_eq("hello", SOPC_String_GetRawCString(&array.Value.Array.Content.StringArr[0]));
+    SOPC_Variant_Delete(patch);
+
+    // The copy replaces the strings array, so the write must read the destination strings again after the copy.
+    // Otherwise the write modifies the read-only literals and the test crashes.
+    patch = create_string_array_variant((const char*[]){"ab", "cd"}, 2);
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_Variant_SetRange(&array, patch, range));
+    ck_assert(!array.DoNotClear);
+    ck_assert_str_eq("hablo", SOPC_String_GetRawCString(&array.Value.Array.Content.StringArr[0]));
+    ck_assert_str_eq("wcdld", SOPC_String_GetRawCString(&array.Value.Array.Content.StringArr[1]));
+    SOPC_Variant_Delete(patch);
+    SOPC_Variant_Clear(&array);
+    SOPC_NumericRange_Delete(range);
+
+    // A variant which is not static can contain static strings, as a local write with an attached string does.
+    // The write must also copy these strings, because their bytes can be read-only literals.
+    SOPC_Variant mixedScalar = {.DoNotClear = false,
+                                .BuiltInTypeId = SOPC_String_Id,
+                                .ArrayType = SOPC_VariantArrayType_SingleValue,
+                                .Value.String = SOPC_STRING("hello")};
+    SOPC_Variant_Initialize(&scalarPatch);
+    scalarPatch.ArrayType = SOPC_VariantArrayType_SingleValue;
+    scalarPatch.BuiltInTypeId = SOPC_String_Id;
+    copy_string_data(&scalarPatch, "ab");
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_NumericRange_Parse("1:2", &range));
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_Variant_SetRange(&mixedScalar, &scalarPatch, range));
+    ck_assert(!mixedScalar.Value.String.DoNotClear);
+    compare_string_data(&mixedScalar, "hablo");
+    SOPC_Variant_Clear(&scalarPatch);
+    SOPC_Variant_Clear(&mixedScalar);
+    SOPC_NumericRange_Delete(range);
+
+    // The array itself is allocated, so only the strings keep the static flag
+    SOPC_String* mixedStrings = SOPC_Calloc(2, sizeof(*mixedStrings));
+    ck_assert_ptr_nonnull(mixedStrings);
+    mixedStrings[0] = (SOPC_String) SOPC_STRING("hello");
+    mixedStrings[1] = (SOPC_String) SOPC_STRING("world");
+    SOPC_Variant mixedArray = {.DoNotClear = false,
+                               .BuiltInTypeId = SOPC_String_Id,
+                               .ArrayType = SOPC_VariantArrayType_Array,
+                               .Value.Array = {2, {.StringArr = mixedStrings}}};
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_NumericRange_Parse("0:1,1:2", &range));
+
+    patch = create_string_array_variant((const char*[]){"ab", "cd"}, 2);
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_Variant_SetRange(&mixedArray, patch, range));
+    ck_assert(!mixedStrings[0].DoNotClear);
+    ck_assert(!mixedStrings[1].DoNotClear);
+    ck_assert_str_eq("hablo", SOPC_String_GetRawCString(&mixedStrings[0]));
+    ck_assert_str_eq("wcdld", SOPC_String_GetRawCString(&mixedStrings[1]));
+    SOPC_Variant_Delete(patch);
+    SOPC_Variant_Clear(&mixedArray);
+    SOPC_NumericRange_Delete(range);
+}
+END_TEST
+
 START_TEST(test_parse_event_qn_path)
 {
     static const struct
@@ -5425,6 +5529,7 @@ Suite* tests_make_suite_tools(void)
     tcase_add_test(tc_ua_types, test_ua_variant_set_range_array);
     tcase_add_test(tc_ua_types, test_ua_variant_set_range_matrix);
     tcase_add_test(tc_ua_types, test_ua_variant_set_range_scalar_array_mismatch);
+    tcase_add_test(tc_ua_types, test_ua_variant_set_range_do_not_clear);
     suite_add_tcase(s, tc_ua_types);
 
     tc_events = tcase_create("Events");

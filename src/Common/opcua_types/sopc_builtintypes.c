@@ -6449,20 +6449,100 @@ static void copy_range_string(SOPC_String* const dst,
                               const SOPC_String* const src,
                               const SOPC_Dimension* const dimension)
 {
+    // is_valid_set_range_string ensures a length of at least 1, so both strings have allocated bytes
+    SOPC_ASSERT(NULL != dst->Data && NULL != src->Data);
     const size_t range_len = (size_t)(dimension->end - dimension->start + 1);
     memcpy(dst->Data + ((size_t) dimension->start), src->Data, range_len * sizeof(SOPC_Byte));
 }
 
-static SOPC_ReturnStatus set_range_string(SOPC_String* dst, const SOPC_String* src, const SOPC_Dimension* dimension)
+/**
+ * \brief Replaces a static (DoNotClear) variant by an allocated copy before a partial write.
+ *        The copy makes ::SOPC_Variant_Clear free the variant content after the partial write.
+ *        It also prevents a write into static strings, because they can be read-only literals.
+ *        If the function copies the variant, the variant content pointers change,
+ *        so the caller must read them again after the call.
+ *
+ * \param[in, out] variant  The variant to write partially
+ *
+ * \return SOPC_STATUS_OK, or the ::SOPC_Variant_Copy error status (\p variant not modified)
+ */
+static SOPC_ReturnStatus make_variant_clearable(SOPC_Variant* variant)
 {
-    if (!is_valid_set_range_string(dst, src, dimension))
+    SOPC_ReturnStatus status = SOPC_STATUS_OK;
+    if (variant->DoNotClear)
+    {
+        SOPC_Variant tmp;
+        SOPC_Variant_Initialize(&tmp);
+        status = SOPC_Variant_Copy(&tmp, variant);
+        if (SOPC_STATUS_OK == status)
+        {
+            *variant = tmp;
+        }
+    }
+    return status;
+}
+
+/**
+ * \brief Replaces a static (DoNotClear) string by an allocated copy before a partial write,
+ *        because the variant does not own the bytes of a static string and these bytes can be read-only literals.
+ *        A variant which is not static can contain such a string, so ::make_variant_clearable is not enough.
+ *        If the function copies the string, the string content pointer changes,
+ *        so the caller must read it again after the call.
+ *
+ * \param[in, out] str  The string to write partially
+ *
+ * \return SOPC_STATUS_OK, or the ::SOPC_String_Copy error status (\p str not modified)
+ */
+static SOPC_ReturnStatus make_string_clearable(SOPC_String* str)
+{
+    SOPC_ReturnStatus status = SOPC_STATUS_OK;
+    if (str->DoNotClear)
+    {
+        SOPC_String tmp;
+        SOPC_String_Initialize(&tmp);
+        status = SOPC_String_Copy(&tmp, str);
+        if (SOPC_STATUS_OK == status)
+        {
+            *str = tmp;
+        }
+    }
+    return status;
+}
+
+/**
+ * \brief Writes the bytes of a scalar String or ByteString selected by the 1-dimension range \p dimension.
+ *        The function rejects a scalar of another built-in type.
+ */
+static SOPC_ReturnStatus set_range_scalar_string(SOPC_Variant* dst,
+                                                 const SOPC_Variant* const src,
+                                                 const SOPC_Dimension* const dimension)
+{
+    SOPC_ASSERT(SOPC_VariantArrayType_SingleValue == src->ArrayType);
+    SOPC_ASSERT(SOPC_VariantArrayType_SingleValue == dst->ArrayType);
+
+    if (SOPC_String_Id != src->BuiltInTypeId && SOPC_ByteString_Id != src->BuiltInTypeId)
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
 
-    copy_range_string(dst, src, dimension);
+    // Value.String also gives the ByteString because SOPC_ByteString is a SOPC_String at the same union position
+    if (!is_valid_set_range_string(&dst->Value.String, &src->Value.String, dimension))
+    {
+        return SOPC_STATUS_INVALID_PARAMETERS;
+    }
 
-    return SOPC_STATUS_OK;
+    // dst->Value.String stays valid after the copy because the variant itself contains the string
+    SOPC_ReturnStatus status = make_variant_clearable(dst);
+    if (SOPC_STATUS_OK == status)
+    {
+        status = make_string_clearable(&dst->Value.String);
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        copy_range_string(&dst->Value.String, &src->Value.String, dimension);
+    }
+
+    return status;
 }
 
 static SOPC_ReturnStatus set_range_array(SOPC_Variant* dst, const SOPC_Variant* src, const SOPC_NumericRange* range)
@@ -6474,16 +6554,7 @@ static SOPC_ReturnStatus set_range_array(SOPC_Variant* dst, const SOPC_Variant* 
 
     if (SOPC_VariantArrayType_SingleValue == src->ArrayType)
     {
-        // Dereferencing scalars is allowed for strings and bytestrings
-        if (SOPC_String_Id == src->BuiltInTypeId)
-        {
-            return set_range_string(&dst->Value.String, &src->Value.String, &range->dimensions[0]);
-        }
-        else if (SOPC_ByteString_Id == src->BuiltInTypeId)
-        {
-            return set_range_string(&dst->Value.Bstring, &src->Value.Bstring, &range->dimensions[0]);
-        }
-        return SOPC_STATUS_INVALID_PARAMETERS;
+        return set_range_scalar_string(dst, src, &range->dimensions[0]);
     }
 
     if (SOPC_VariantArrayType_Array != src->ArrayType)
@@ -6515,22 +6586,7 @@ static SOPC_ReturnStatus set_range_array(SOPC_Variant* dst, const SOPC_Variant* 
 
     const size_t type_size = size_of_builtin_type(src->BuiltInTypeId);
 
-    /* Note: fix to ensure we will free the variant content at the end.
-     * If the variant was a static definition it has DoNotClear flag
-     * but since we will do partial modification (to be cleared) on it we need to change that.
-     * Make the variant "clearable" by copying itself before the partial modification.
-     */
-    SOPC_ReturnStatus status = SOPC_STATUS_OK;
-    if (dst->DoNotClear)
-    {
-        SOPC_Variant tmp;
-        SOPC_Variant_Initialize(&tmp);
-        status = SOPC_Variant_Copy(&tmp, dst);
-        if (SOPC_STATUS_OK == status)
-        {
-            *dst = tmp;
-        }
-    }
+    SOPC_ReturnStatus status = make_variant_clearable(dst);
 
     // Untyped pointer to the source array data at the correct offset
     const uint8_t* src_i = *((const uint8_t* const*) &src->Value.Array.Content);
@@ -6604,12 +6660,27 @@ static SOPC_ReturnStatus set_range_matrix_on_string_array(SOPC_Variant* dst,
         }
     }
 
-    for (uint32_t i = 0; i < nbStrings; i++)
+    SOPC_ReturnStatus status = make_variant_clearable(dst);
+    if (SOPC_STATUS_OK == status)
     {
-        copy_range_string(&dstStrings[stringsDim->start + i], &srcStrings[i], bytesDim);
+        // Read the destination strings again because make_variant_clearable can replace the destination array
+        dstStrings = (SOPC_String_Id == dst->BuiltInTypeId) ? dst->Value.Array.Content.StringArr
+                                                            : dst->Value.Array.Content.BstringArr;
+        // Copy all the static strings before the first write to avoid a partial write if an allocation fails
+        for (uint32_t i = 0; i < nbStrings && SOPC_STATUS_OK == status; i++)
+        {
+            status = make_string_clearable(&dstStrings[stringsDim->start + i]);
+        }
+    }
+    if (SOPC_STATUS_OK == status)
+    {
+        for (uint32_t i = 0; i < nbStrings; i++)
+        {
+            copy_range_string(&dstStrings[stringsDim->start + i], &srcStrings[i], bytesDim);
+        }
     }
 
-    return SOPC_STATUS_OK;
+    return status;
 }
 
 static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
@@ -6677,22 +6748,7 @@ static SOPC_ReturnStatus set_range_matrix(SOPC_Variant* dst,
 
     const size_t type_size = size_of_builtin_type(src->BuiltInTypeId);
 
-    /* Note: fix to ensure we will free the variant content at the end.
-     * If the variant was a static definition it has DoNotClear flag
-     * but since we will do partial modification (to be cleared) on it we need to change that.
-     * Make the variant "clearable" by copying itself before the partial modification.
-     */
-    SOPC_ReturnStatus status = SOPC_STATUS_OK;
-    if (dst->DoNotClear)
-    {
-        SOPC_Variant tmp;
-        SOPC_Variant_Initialize(&tmp);
-        status = SOPC_Variant_Copy(&tmp, dst);
-        if (SOPC_STATUS_OK == status)
-        {
-            *dst = tmp;
-        }
-    }
+    SOPC_ReturnStatus status = make_variant_clearable(dst);
 
     /* Compute corresponding flattened ranges that shall be applied to flattened destination array */
     SOPC_FlattenedRanges franges = {.n_ranges = 0, .ranges = NULL};
