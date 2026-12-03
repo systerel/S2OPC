@@ -244,6 +244,56 @@ list(APPEND S2OPC_LINKER_FLAGS $<${IS_MINGW}:-static-libgcc>)
 list(APPEND S2OPC_COMPILER_FLAGS $<${IS_GNU}:$<$<STREQUAL:"${CMAKE_BUILD_TYPE}","RelWithDebInfo">:-fno-omit-frame-pointer>>)
 list(APPEND S2OPC_COMPILER_FLAGS $<${IS_GNU}:$<$<STREQUAL:"${CMAKE_BUILD_TYPE}","Debug">:-fno-omit-frame-pointer>>)
 
+# Footprint reduction: dead-code elimination at link time.
+option(DEAD_CODE_REMOVAL "Remove unused functions/data from binaries (per-section compilation + linker garbage collection)" ON)
+if (DEAD_CODE_REMOVAL)
+  # GCC / Clang (incl. MinGW): --gc-sections is supported by the GNU/LLVM linkers
+  list(APPEND S2OPC_COMPILER_FLAGS $<$<OR:${IS_GNU},${IS_CLANG}>:-ffunction-sections -fdata-sections>)
+  list(APPEND S2OPC_LINKER_FLAGS $<$<OR:${IS_GNU},${IS_CLANG}>:-Wl,--gc-sections>)
+  # MSVC equivalents: /Gy (function-level COMDAT), /Gw (per-global COMDAT),
+  # /OPT:REF (drop unreferenced), /OPT:ICF (fold identical sections).
+  # Note: /OPT:REF is already enabled by default in Release builds.
+  list(APPEND S2OPC_COMPILER_FLAGS $<${IS_MSVC}:/Gy /Gw>)
+  # MSVC linker options must not be passed via target_link_libraries (which treats them as files)
+  # but via CMAKE_*_LINKER_FLAGS to avoid LNK1104 "cannot open file" errors.
+  # Not applied to CMAKE_STATIC_LINKER_FLAGS: lib.exe does not know these options.
+  # (target_link_options would be cleaner but requires CMake >= 3.13)
+  # Only for optimized configurations: in Debug, incremental linking is kept and
+  # /OPT:ICF would fold functions (misleading call stacks).
+  if(MSVC)
+    foreach(_cfg RELEASE MINSIZEREL RELWITHDEBINFO)
+      foreach(_kind SHARED EXE)
+        # /OPT:ICF is incompatible with incremental linking (LNK4075): disable it explicitly
+        string(REGEX REPLACE "/INCREMENTAL(:YES)?( |$)" "/INCREMENTAL:NO\\2"
+               CMAKE_${_kind}_LINKER_FLAGS_${_cfg} "${CMAKE_${_kind}_LINKER_FLAGS_${_cfg}}")
+        string(APPEND CMAKE_${_kind}_LINKER_FLAGS_${_cfg} " /OPT:REF /OPT:ICF")
+      endforeach()
+    endforeach()
+  endif()
+endif()
+
+# Cross-module optimization: Link-Time Optimization (LTO/IPO).
+# Goes beyond dead-code removal (inlining across translation units, specialization).
+# Enabled with the standard CMake variable CMAKE_INTERPROCEDURAL_OPTIMIZATION (OFF by default).
+# Footprint effect depends on the toolchain and optimization level: with MSVC, binaries grow with
+# speed optimization (Release, /O2) and only shrink with size optimization (MinSizeRel, /O1).
+if (CMAKE_INTERPROCEDURAL_OPTIMIZATION)
+  # WARNING (Windows/MSVC): incompatible with a shared-library build.
+  if (WIN32 AND BUILD_SHARED_LIBS)
+    message(FATAL_ERROR "CMAKE_INTERPROCEDURAL_OPTIMIZATION is incompatible with a shared-library Windows/MSVC build "
+                        "(BUILD_SHARED_LIBS=ON): MSVC's /GL (LTCG) objects cannot be parsed by CMake's Windows DLL "
+                        "auto-export mechanism. Use BUILD_SHARED_LIBS=OFF, or disable CMAKE_INTERPROCEDURAL_OPTIMIZATION.")
+  endif()
+  # CMake only checks that it knows the IPO flags of the compiler (policy CMP0069):
+  # also check that the toolchain is able to build with them (e.g. gcc-ar/gcc-ranlib available).
+  include(CheckIPOSupported)
+  check_ipo_supported(RESULT S2OPC_IPO_SUPPORTED OUTPUT S2OPC_IPO_ERROR)
+  if (NOT S2OPC_IPO_SUPPORTED)
+    # Fail instead of silently building without LTO: the option was explicitly requested
+    message(FATAL_ERROR "CMAKE_INTERPROCEDURAL_OPTIMIZATION requested but not supported by toolchain: ${S2OPC_IPO_ERROR}")
+  endif()
+endif()
+
 # TODO: avoid modifying CMAKE_CFLAGS_* variables ? create new CMAKE_CONFIGURATION_TYPES equivalent to the 2 following but without DNDEBUG ?
 # Re-enable asserts for Release and RelWithDebInfo builds
 string(REGEX REPLACE "[-/]DNDEBUG" "" CMAKE_C_FLAGS_RELEASE ${CMAKE_C_FLAGS_RELEASE})
@@ -374,6 +424,8 @@ print_if_activated("S2OPC_NODE_ADD_OPTIONAL")
 print_if_activated("S2OPC_EXTERNAL_HISTORY_RAW_READ_SERVICE")
 print_if_activated("S2OPC_EVENT_MANAGEMENT")
 print_if_activated("S2OPC_HAS_AUDITING")
+print_if_activated("DEAD_CODE_REMOVAL")
+print_if_activated("CMAKE_INTERPROCEDURAL_OPTIMIZATION")
 print_if_activated("WITH_CONST_ADDSPACE")
 print_if_activated("WITH_STATIC_SECURITY_DATA")
 print_if_activated("SECURITY_HARDENING")
