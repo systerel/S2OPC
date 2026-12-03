@@ -23,18 +23,21 @@
 # CI pipeline manual run with 'ALL_BUILDS = 1':
 # - jobs run in stages:
 #   - gen: generation job
-#   - build: # 'WITH_STATIC_SECURITY_DATA: 1', 'WITH_CONST_ADDSPACE: 1' and 'PUBSUB_STATIC_CONFIG: 1'
-#     - build-linux64-static-conf
+#   - build:
+#     - build-linux64-static-conf # 'WITH_STATIC_SECURITY_DATA: 1', 'WITH_CONST_ADDSPACE: 1' and 'PUBSUB_STATIC_CONFIG: 1'
+#     - build-linux-lto-dead-code-removal
 #   - tests:
 #     - test-unit-all-builds
+#     - test-unit-lto-dead-code-removal
 #   - build-others:
 #     - build-win32
 #     - build-win64
 #     - build-zephyr
 #     - build-pikeos
+#     - build-musl
+#     - build-linux-faulty-packet
 #   - test-others:
-#     - test-zephyr
-#     - test-pikeos
+#     - test-faulty-packets
 #
 # CI pipeline manual run with 'CROSS_COMPILE = 1':
 # - jobs run in stages:
@@ -350,6 +353,33 @@ build-linux64-static-conf:
     expire_in: '1 week'
     when: always
   rules: # single case rule of ALL_BUILDS
+    - if: "$ALL_BUILDS != null"
+      when: on_success
+
+# Used when ALL_BUILDS set: check build and tests with LTO and dead code removal
+build-linux-lto-dead-code-removal:
+  <<: *build_linux
+  variables:
+    <<: [*build_linux_variables,*nominal_build_variables]
+    DEAD_CODE_REMOVAL: 'ON'
+    CMAKE_INTERPROCEDURAL_OPTIMIZATION: 'ON'
+  script:
+    - *build_command_line
+    # Check that LTO was actually applied (the build silently succeeds without it if the variable is ignored):
+    # objects compiled with GCC LTO contain .gnu.lto_* sections
+    - readelf -S build/src/Common/CMakeFiles/s2opc_common.dir/helpers/sopc_buffer.c.o | grep -c '\.gnu\.lto_'
+  needs: []
+  artifacts:
+    name: 'bin-${CI_COMMIT_REF_SLUG}_${CI_COMMIT_SHA}_job${CI_JOB_ID}_lto'
+    paths:
+      - '*.log'
+      - 'build/'  # Required by tests
+    exclude: # minimize artifacts size (not needed by tests)
+      - 'build/**/*.o'
+      - 'build/lib/*.a' # static build: libraries (LTO bytecode) already linked in binaries
+    expire_in: '1 week'
+    when: always
+  rules:
     - if: "$ALL_BUILDS != null"
       when: on_success
 
@@ -717,10 +747,21 @@ test-unit:
 # Test unit for (ALL_BUILDS && NOT ALL_TESTS) variables
 test-unit-all-builds:
   <<: *test_unit
+  needs: [build-linux64-static-conf] # avoid retrieving build/ artifacts of other ALL_BUILDS jobs
   variables:
     <<: [*nominal_test_variables,*all-builds_build_variables]
   rules:
     - if: "$ALL_BUILDS != null && $ALL_TESTS == null" 
+      when: on_success
+
+# Test unit for ALL_BUILDS: binaries built with LTO and dead code removal
+test-unit-lto-dead-code-removal:
+  <<: *test_unit
+  needs: [build-linux-lto-dead-code-removal]
+  variables:
+    <<: [*nominal_build_variables,*nominal_test_variables]
+  rules:
+    - if: "$ALL_BUILDS != null && $ALL_TESTS == null"
       when: on_success
 
 .test-uactt: &test_uactt

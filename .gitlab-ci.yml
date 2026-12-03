@@ -22,10 +22,15 @@
 # CI pipeline manual run with 'ALL_BUILDS = 1':
 # - jobs run in stages:
 #   - gen: generation job
-#   - build: # 'WITH_STATIC_SECURITY_DATA: 1', 'WITH_CONST_ADDSPACE: 1' and 'PUBSUB_STATIC_CONFIG: 1'
-#     - build-linux64-static-conf
+#   - build:
+#     - build-linux64-static-conf # 'WITH_STATIC_SECURITY_DATA: 1', 'WITH_CONST_ADDSPACE: 1' and 'PUBSUB_STATIC_CONFIG: 1'
+#     - build-release
+#     - build-with_missing_libs
+#     - build-with_no_crypto
+#     - build-linux-lto-dead-code-removal
 #   - tests:
 #     - test-unit-all-builds
+#     - test-unit-lto-dead-code-removal
 #   - build-others:
 #     - build-win32
 #     - build-win64
@@ -447,6 +452,32 @@ build-release:
     - if: "$ALL_BUILDS != null"
       when: on_success
 
+build-linux-lto-dead-code-removal:
+  <<: *build_linux
+  variables:
+    <<: [*build_linux_variables, *nominal_build_variables]
+    DEAD_CODE_REMOVAL: "ON"
+    CMAKE_INTERPROCEDURAL_OPTIMIZATION: "ON"
+  script:
+    - *build_command_line
+    # Check that LTO was actually applied (the build silently succeeds without it if the variable is ignored):
+    # objects compiled with GCC LTO contain .gnu.lto_* sections
+    - readelf -S build/src/Common/CMakeFiles/s2opc_common.dir/helpers/sopc_buffer.c.o | grep -c '\.gnu\.lto_'
+  needs: []
+  artifacts:
+    name: "bin-${CI_COMMIT_REF_SLUG}_${CI_COMMIT_SHA}_job${CI_JOB_ID}_lto"
+    paths:
+      - "*.log"
+      - "build/" # Required by tests
+    exclude: # minimize artifacts size (not needed by tests)
+      - "build/**/*.o"
+      - "build/lib/*.a" # static build: libraries (LTO bytecode) already linked in binaries
+    expire_in: "1 week"
+    when: always
+  rules:
+    - if: "$ALL_BUILDS != null"
+      when: on_success
+
 build-win64: &build_win64
   stage: build-others
   image: registry.gitlab.com/systerel/s2opc/mingw_build@sha256:d158e52c51d2f97d4bd13bcc93ebbe5793025c0032dd7e6116bdf9293fc790bf # digest of mingw_build:1.15
@@ -744,6 +775,16 @@ test-unit-TSan:
     TSAN_OPTIONS: "second_deadlock_stack=1"
   rules: *tsan_rules
 
+# Test unit for ALL_BUILDS: binaries built with LTO and dead code removal
+test-unit-lto-dead-code-removal:
+  <<: *test_unit
+  needs: [build-linux-lto-dead-code-removal]
+  variables:
+    <<: [*nominal_build_variables, *nominal_test_variables]
+  rules:
+    - if: "$ALL_BUILDS != null && $ALL_TESTS == null"
+      when: on_success
+
 .test-uactt: &test_uactt
   <<: *test_linux
   image: com.systerel.fr:5000/c838/uactt-linux@sha256:3f1eb2312da5cd6b8ff031773c6860bc456ada6a6e93d4addbc8277408c56da6 # uactt-linux:1.11
@@ -897,7 +938,13 @@ windows-appveyor:
   image: cicirello/pyaction@sha256:517e2da3470e3c6d97f37cf429255c46f3b4c43116a9f04e8cf448a008a4f31b # digest of cicirello/pyaction:3.14.2
   needs: []
   script:
-    - 'curl -H "Authorization: Bearer $APPVEYOR_TOKEN" -H "Content-Type: application/json" --request POST -d ''{"accountName" : "Systerel", "projectSlug": "s2opc", "branch": "''$CI_COMMIT_REF_NAME''"}'' https://ci.appveyor.com/api/builds | grep "created"'
+    # ALL_BUILDS is forwarded to AppVeyor to activate the builds reserved to ALL_BUILDS pipelines (e.g. MSVC LTO build)
+    - |-
+      APPVEYOR_ENV=""
+      if [ -n "$ALL_BUILDS" ]; then APPVEYOR_ENV=", \"environmentVariables\": {\"ALL_BUILDS\": \"1\"}"; fi
+      curl -H "Authorization: Bearer $APPVEYOR_TOKEN" -H "Content-Type: application/json" --request POST \
+        -d "{\"accountName\": \"Systerel\", \"projectSlug\": \"s2opc\", \"branch\": \"$CI_COMMIT_REF_NAME\"$APPVEYOR_ENV}" \
+        https://ci.appveyor.com/api/builds | grep "created"
   rules:
     - if: "$CI_COMMIT_TAG" # Appveyor does not support tag, we already ran it on tag branch
       when: never
