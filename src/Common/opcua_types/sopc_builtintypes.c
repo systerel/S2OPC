@@ -6468,6 +6468,8 @@ static SOPC_ReturnStatus set_range_string(SOPC_String* dst, const SOPC_String* s
 static SOPC_ReturnStatus set_range_array(SOPC_Variant* dst, const SOPC_Variant* src, const SOPC_NumericRange* range)
 {
     SOPC_ASSERT(dst->BuiltInTypeId == src->BuiltInTypeId);
+    // SOPC_Variant_SetRange rejects different array types, so the write never reads a scalar string as an array
+    SOPC_ASSERT(dst->ArrayType == src->ArrayType);
     SOPC_ASSERT(range->n_dimensions == 1);
 
     if (SOPC_VariantArrayType_SingleValue == src->ArrayType)
@@ -6730,6 +6732,7 @@ SOPC_ReturnStatus SOPC_Variant_SetRange(SOPC_Variant* dst, const SOPC_Variant* s
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
 
+    // A scalar string and an array share their length and pointer fields in the Value union, so both types must match
     if (dst->BuiltInTypeId != src->BuiltInTypeId || dst->ArrayType != src->ArrayType)
     {
         return SOPC_STATUS_INVALID_PARAMETERS;

@@ -5195,6 +5195,42 @@ START_TEST(test_ua_variant_set_range_matrix)
 }
 END_TEST
 
+START_TEST(test_ua_variant_set_range_scalar_array_mismatch)
+{
+    // A scalar String and a String[] share their length and pointer fields in the Value union.
+    // The write must reject a mix of both, because it otherwise reads string bytes as SOPC_String structures.
+    SOPC_NumericRange* range = NULL;
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_NumericRange_Parse("0:3", &range));
+    SOPC_Variant* array = create_string_array_variant((const char*[]){"abcd", "efgh", "ijkl", "mnop"}, 4);
+    SOPC_Variant scalar;
+    SOPC_Variant_Initialize(&scalar);
+    scalar.ArrayType = SOPC_VariantArrayType_SingleValue;
+    scalar.BuiltInTypeId = SOPC_String_Id;
+    copy_string_data(&scalar, "WXYZ");
+
+    // HasRange accepts the range as for a Write request, so only SetRange can reject the scalar source.
+    // Without the check, the write copies "WXYZ" over the SOPC_String structures of the array destination.
+    bool hasRange = false;
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_Variant_HasRange(array, range, true, &hasRange));
+    ck_assert(hasRange);
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_SetRange(array, &scalar, range));
+    ck_assert_str_eq("abcd", SOPC_String_GetRawCString(&array->Value.Array.Content.StringArr[0]));
+    ck_assert_str_eq("mnop", SOPC_String_GetRawCString(&array->Value.Array.Content.StringArr[3]));
+
+    // Without the check, the write clears the bytes "WXYZ" as SOPC_String structures.
+    // It then reads out of the 5-byte allocation and frees a pointer made of string bytes.
+    hasRange = false;
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_Variant_HasRange(&scalar, range, true, &hasRange));
+    ck_assert(hasRange);
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_SetRange(&scalar, array, range));
+    compare_string_data(&scalar, "WXYZ");
+
+    SOPC_Variant_Clear(&scalar);
+    SOPC_Variant_Delete(array);
+    SOPC_NumericRange_Delete(range);
+}
+END_TEST
+
 START_TEST(test_parse_event_qn_path)
 {
     static const struct
@@ -5388,6 +5424,7 @@ Suite* tests_make_suite_tools(void)
     tcase_add_test(tc_ua_types, test_ua_variant_set_range_scalar);
     tcase_add_test(tc_ua_types, test_ua_variant_set_range_array);
     tcase_add_test(tc_ua_types, test_ua_variant_set_range_matrix);
+    tcase_add_test(tc_ua_types, test_ua_variant_set_range_scalar_array_mismatch);
     suite_add_tcase(s, tc_ua_types);
 
     tc_events = tcase_create("Events");
