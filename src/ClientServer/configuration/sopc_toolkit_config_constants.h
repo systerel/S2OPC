@@ -331,6 +331,11 @@
 #define SOPC_MAX_EVENT_NOTIFICATION_QUEUE_SIZE 500
 #endif
 
+/** @brief Maximum number of select clauses in a MonitoredItem EventFilter */
+#ifndef SOPC_MAX_EVENT_SELECT_CLAUSES
+#define SOPC_MAX_EVENT_SELECT_CLAUSES 256
+#endif
+
 /** @brief Initial capacity of the MonitoredItem queue of a Subscription (auto-grows, doubling,
  *         as more MonitoredItems are created; this only sizes the first allocation). */
 #ifndef SOPC_SUBSCRIPTION_MONITORED_ITEM_QUEUE_INITIAL_SIZE

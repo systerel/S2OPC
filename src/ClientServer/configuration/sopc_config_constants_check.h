@@ -190,6 +190,11 @@
 #error "Event notification queue sizes shall verify minimum <= default <= maximum"
 #endif
 
+/* Maximum number of select clauses in an EventFilter */
+#if SOPC_MAX_EVENT_SELECT_CLAUSES <= 0 || SOPC_MAX_EVENT_SELECT_CLAUSES > INT32_MAX
+#error "Maximum number of event select clauses shall be between 1 and INT32_MAX"
+#endif
+
 /* Initial capacities of the auto-growing MonitoredItem queues */
 #if SOPC_SUBSCRIPTION_MONITORED_ITEM_QUEUE_INITIAL_SIZE <= 0
 #error "Initial capacity of the subscription MonitoredItem queue cannot be <= 0"

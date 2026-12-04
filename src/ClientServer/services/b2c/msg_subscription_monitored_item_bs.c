@@ -30,6 +30,7 @@
 #include "util_b2c.h"
 
 #include "sopc_logger.h"
+#include "sopc_toolkit_config_constants.h"
 #include "sopc_types.h"
 
 /*------------------------
@@ -220,7 +221,7 @@ static bool check_monitored_item_filter_param(SOPC_ExtensionObject* filter,
         else if (&OpcUa_EventFilter_EncodeableType == filter->Body.Object.ObjType)
         {
             OpcUa_EventFilter* ef = filter->Body.Object.Value;
-            if (ef->NoOfSelectClauses <= 0)
+            if (ef->NoOfSelectClauses <= 0 || ef->NoOfSelectClauses > SOPC_MAX_EVENT_SELECT_CLAUSES)
             {
                 *sc = constants_statuscodes_bs__e_sc_bad_monitored_item_filter_invalid;
             }
