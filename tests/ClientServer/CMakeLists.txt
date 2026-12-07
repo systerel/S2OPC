@@ -263,6 +263,21 @@ add_custom_command(
   COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/data/cert/check_sc_test/check_sc_server_2k_cert.der ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/check_sc_rcv_encrypted_buffer_data/)
 s2opc_unit_test(check_sc_rcv_encrypted_buffer)
 
+# Test constants that replace a value possibly defined in CMAKE_C_FLAGS (e.g. SOPC_MAX_SECURE_CONNECTIONS in CI):
+# compile options -U then -D follow CMAKE_C_FLAGS on the command line, so they replace it without redefinition error.
+# The Visual Studio generator passes all /U options after the /D options, which would undefine the test values:
+# plain definitions are used with MSVC (no such value in CMAKE_C_FLAGS for Windows builds).
+function(s2opc_test_override_definitions target)
+  foreach(definition ${ARGN})
+    string(REGEX REPLACE "=.*" "" name "${definition}")
+    if(MSVC)
+      target_compile_definitions(${target} PRIVATE ${definition})
+    else()
+      target_compile_options(${target} PRIVATE -U${name} -D${definition})
+    endif()
+  endforeach()
+endfunction()
+
 # Secure channels tests: server reverse connection timeouts (short timeouts compiled in for this target only)
 file(GLOB SECURE_CHANNELS_SERVER_REVERSE_TEST CONFIGURE_DEPENDS
   "unit_tests/secure_channels/event_recorder.c"
@@ -275,12 +290,11 @@ file(GLOB SECURE_CHANNELS_SERVER_REVERSE_TEST CONFIGURE_DEPENDS
 add_executable(check_sc_server_reverse ${SECURE_CHANNELS_SRC}
   ${SECURE_CHANNELS_SERVER_REVERSE_TEST})
 target_link_libraries(check_sc_server_reverse PRIVATE Check::check s2opc_common)
-# Test constants are compile options with -U then -D: compile options follow CMAKE_C_FLAGS on the command line,
-# so the test values replace a value defined in CMAKE_C_FLAGS without a redefinition error
-target_compile_options(check_sc_server_reverse PRIVATE ${S2OPC_COMPILER_FLAGS} "-US2OPC_HAS_AUDITING"
-  -USOPC_SC_CONNECTION_TIMEOUT_MS -DSOPC_SC_CONNECTION_TIMEOUT_MS=1000
-  -USOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS -DSOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS=5000
-  -USOPC_REVERSE_CONNECTION_RETRY_DELAY_MS -DSOPC_REVERSE_CONNECTION_RETRY_DELAY_MS=100)
+target_compile_options(check_sc_server_reverse PRIVATE ${S2OPC_COMPILER_FLAGS} "-US2OPC_HAS_AUDITING")
+s2opc_test_override_definitions(check_sc_server_reverse
+  SOPC_SC_CONNECTION_TIMEOUT_MS=1000
+  SOPC_REVERSE_CONNECTION_WAIT_HELLO_TIMEOUT_MS=5000
+  SOPC_REVERSE_CONNECTION_RETRY_DELAY_MS=100)
 target_compile_definitions(check_sc_server_reverse PRIVATE ${S2OPC_DEFINITIONS})
 target_include_directories(check_sc_server_reverse PRIVATE "unit_tests/secure_channels/stubs"
   "unit_tests/secure_channels"
@@ -304,11 +318,11 @@ file(GLOB SECURE_CHANNELS_CLIENT_REVERSE_TEST CONFIGURE_DEPENDS
 add_executable(check_sc_client_reverse ${SECURE_CHANNELS_SRC}
   ${SECURE_CHANNELS_CLIENT_REVERSE_TEST})
 target_link_libraries(check_sc_client_reverse PRIVATE Check::check s2opc_common)
-# Test constants are compile options with -U then -D (see check_sc_server_reverse)
-target_compile_options(check_sc_client_reverse PRIVATE ${S2OPC_COMPILER_FLAGS} "-US2OPC_HAS_AUDITING"
-  -USOPC_SC_CONNECTION_TIMEOUT_MS -DSOPC_SC_CONNECTION_TIMEOUT_MS=2000
-  -USOPC_MAX_SESSIONS -DSOPC_MAX_SESSIONS=1
-  -USOPC_MAX_SECURE_CONNECTIONS -DSOPC_MAX_SECURE_CONNECTIONS=4)
+target_compile_options(check_sc_client_reverse PRIVATE ${S2OPC_COMPILER_FLAGS} "-US2OPC_HAS_AUDITING")
+s2opc_test_override_definitions(check_sc_client_reverse
+  SOPC_SC_CONNECTION_TIMEOUT_MS=2000
+  SOPC_MAX_SESSIONS=1
+  SOPC_MAX_SECURE_CONNECTIONS=4)
 target_compile_definitions(check_sc_client_reverse PRIVATE ${S2OPC_DEFINITIONS})
 target_include_directories(check_sc_client_reverse PRIVATE "unit_tests/secure_channels/stubs"
   "unit_tests/secure_channels"
