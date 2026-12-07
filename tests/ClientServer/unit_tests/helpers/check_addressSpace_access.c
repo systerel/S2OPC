@@ -241,6 +241,22 @@ START_TEST(test_write_value_index_range_data_mismatch)
     status = SOPC_AddressSpaceAccess_ReadValue(addSpaceAccess, nodeId, NULL, &valueAfter);
     ck_assert_uint_eq(SOPC_GoodGenericStatus, status);
     ck_assert(SOPC_Variant_Equal(&valueBefore->Value, &valueAfter->Value));
+    SOPC_DataValue_Clear(valueAfter);
+    SOPC_Free(valueAfter);
+    valueAfter = NULL;
+
+    // The application can build an inverted range without parsing, so the write and the read must reject it
+    range->dimensions[0].start = 1;
+    range->dimensions[0].end = 0;
+    status = SOPC_AddressSpaceAccess_WriteValue(addSpaceAccess, nodeId, range, &writeValue, NULL, NULL, NULL);
+    ck_assert_uint_eq(OpcUa_BadIndexRangeInvalid, status);
+    status = SOPC_AddressSpaceAccess_ReadValue(addSpaceAccess, nodeId, range, &valueAfter);
+    ck_assert_uint_eq(OpcUa_BadIndexRangeInvalid, status);
+    ck_assert_ptr_null(valueAfter);
+
+    status = SOPC_AddressSpaceAccess_ReadValue(addSpaceAccess, nodeId, NULL, &valueAfter);
+    ck_assert_uint_eq(SOPC_GoodGenericStatus, status);
+    ck_assert(SOPC_Variant_Equal(&valueBefore->Value, &valueAfter->Value));
 
     SOPC_DataValue_Clear(valueBefore);
     SOPC_Free(valueBefore);

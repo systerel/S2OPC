@@ -1306,23 +1306,23 @@ SOPC_ReturnStatus SOPC_Variant_CopyAux(void* dest, const void* src);
  * \brief Checks if the given range is valid for the given variant:
  *        - the number of dimensions is compatible with the variant value
  *        - range(s) start is valid for variant value
- *        - range(s) end is valid for variant value if not for a write operation
+ *        - range(s) end is valid for variant value if \p fullRange is true (write operation)
  *
- * \note  Intrinsic range validity was already checked by ::SOPC_NumericRange_Parse
- *        (the first integer shall have a lower value than the second).
+ * \note  ::SOPC_NumericRange_Parse already rejects a dimension with a start greater than its end,
+ *        but this function also rejects it because the caller can build \p range without parsing.
  *
  *
  * \param      variant     The variant for which the range is checked
  * \param      range       The range to check for given variant
- * \param      fullRange   When true, the function checks that at least one element of the array is valid
- *                         for \p range (typical for a "Read" array check).
- *                         When  false, the function checks that all elements of the array are valid
- *                         for \p range (typical for a "Write" array check).
+ * \param      fullRange   When true, the function checks that all elements selected by \p range are in the variant
+ *                         value (typical for a "Write" array check).
+ *                         When false, the function checks that at least one element selected by \p range is in the
+ *                         variant value (typical for a "Read" array check).
  * \param[out] hasRange    The result pointer parameter, the result is true if the range is valid for the given variant
  *                         and false otherwise
  *
- * \return                 SOPC_STATUS_INVALID_PARAMETERS if a parameter is NULL or the number of dimensions is 0,
- *                         SOPC_STATUS_OK otherwise.
+ * \return                 SOPC_STATUS_INVALID_PARAMETERS if a parameter is NULL, if the number of dimensions is 0
+ *                         or if a dimension start is greater than its end, SOPC_STATUS_OK otherwise.
  */
 SOPC_ReturnStatus SOPC_Variant_HasRange(const SOPC_Variant* variant,
                                         const SOPC_NumericRange* range,

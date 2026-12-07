@@ -5231,6 +5231,29 @@ START_TEST(test_ua_variant_set_range_scalar_array_mismatch)
 }
 END_TEST
 
+START_TEST(test_ua_variant_has_range_inverted_dimension)
+{
+    SOPC_Variant* array = create_string_array_variant((const char*[]){"hello", "world"}, 2);
+    SOPC_Dimension dimensions[2] = {{.start = 1, .end = 0}, {.start = 0, .end = 0}};
+    SOPC_NumericRange range = {.n_dimensions = 1, .dimensions = dimensions};
+    bool hasRange = false;
+
+    // The parser rejects "1:0", but the application can build this range without parsing, so HasRange must reject it.
+    // Without the check, HasRange accepts the range and SetRange then fails its end >= start assertion.
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_HasRange(array, &range, true, &hasRange));
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_HasRange(array, &range, false, &hasRange));
+
+    // HasRange must also reject an inverted dimension that is not the first one
+    dimensions[0].end = 1;
+    dimensions[1].start = 1;
+    range.n_dimensions = 2;
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_HasRange(array, &range, true, &hasRange));
+    ck_assert_uint_eq(SOPC_STATUS_INVALID_PARAMETERS, SOPC_Variant_HasRange(array, &range, false, &hasRange));
+
+    SOPC_Variant_Delete(array);
+}
+END_TEST
+
 START_TEST(test_ua_variant_set_range_do_not_clear)
 {
     // The variants are static definitions as in a generated address space, so DoNotClear is set.
@@ -5530,6 +5553,7 @@ Suite* tests_make_suite_tools(void)
     tcase_add_test(tc_ua_types, test_ua_variant_set_range_matrix);
     tcase_add_test(tc_ua_types, test_ua_variant_set_range_scalar_array_mismatch);
     tcase_add_test(tc_ua_types, test_ua_variant_set_range_do_not_clear);
+    tcase_add_test(tc_ua_types, test_ua_variant_has_range_inverted_dimension);
     suite_add_tcase(s, tc_ua_types);
 
     tc_events = tcase_create("Events");

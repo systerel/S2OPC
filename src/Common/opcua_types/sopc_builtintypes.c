@@ -5759,14 +5759,14 @@ void SOPC_Clear_Array(int32_t* noOfElts, void** eltsArray, size_t sizeOfElt, SOP
  * \brief Check if a range is valid on an array.
  * \note:
  * - Arrays always start at index 0
- * - ::SOPC_Dimension objects are always valid (implying that start &tl;= end is already asserted)
+ * - ::SOPC_Dimension objects are always valid, because ::SOPC_Variant_HasRange rejects a start greater than the end
  *
  * \param arrayLength The array length
  * \param dimension   A (non-NULL) dimension. Contains the range to check.
- * \param fullRange   When true, the function checks that at least one element of the array is valid for \p dimension
- *                    (typical for a "Read" array check).
- *                    When  false, the function checks that all elements of the array are valid for \p dimension
+ * \param fullRange   When true, the function checks that all elements selected by \p dimension are in the array
  *                    (typical for a "Write" array check).
+ *                    When false, the function checks that at least one element selected by \p dimension is in the
+ *                    array (typical for a "Read" array check).
  *
  * \return true if the range is valid, false otherwise.
  */
@@ -5886,6 +5886,14 @@ SOPC_ReturnStatus SOPC_Variant_HasRange(const SOPC_Variant* variant,
     if (NULL == variant || NULL == range || NULL == hasRange)
     {
         return SOPC_STATUS_INVALID_PARAMETERS;
+    }
+    // Reject an inverted dimension because the range functions compute a dimension length as end - start + 1
+    for (size_t i = 0; i < range->n_dimensions; i++)
+    {
+        if (range->dimensions[i].start > range->dimensions[i].end)
+        {
+            return SOPC_STATUS_INVALID_PARAMETERS;
+        }
     }
     switch (range->n_dimensions)
     {
