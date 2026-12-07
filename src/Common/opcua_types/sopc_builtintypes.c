@@ -5845,7 +5845,7 @@ static bool has_range_matrix(const SOPC_Variant* variant, const SOPC_NumericRang
             return false;
         }
         // First range dimension limits the strings concerned in the string array
-        has_range = is_array_valid_range(variant->Value.Array.Length, &range->dimensions[0], false);
+        has_range = is_array_valid_range(variant->Value.Array.Length, &range->dimensions[0], fullRange);
         for (uint32_t i = range->dimensions[0].start;
              i <= range->dimensions[0].end && i < (uint32_t) variant->Value.Array.Length && has_range; i++)
         {

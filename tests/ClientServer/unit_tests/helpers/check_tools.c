@@ -5156,6 +5156,18 @@ START_TEST(test_ua_variant_set_range_matrix)
     ck_assert_str_eq("hello", SOPC_String_GetRawCString(&array->Value.Array.Content.StringArr[0]));
     ck_assert_str_eq("world", SOPC_String_GetRawCString(&array->Value.Array.Content.StringArr[1]));
 
+    // The range selects the strings 1 and 2 of a 2-string array, so HasRange returns false for a write (full range).
+    // A read needs only the first selected string, so HasRange returns true for a read.
+    // If HasRange ignores fullRange for the first dimension, the Write service does not return Bad_IndexRangeNoData.
+    SOPC_NumericRange* rangeOut = NULL;
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_NumericRange_Parse("1:2,0", &rangeOut));
+    bool hasRange = true;
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_Variant_HasRange(array, rangeOut, true, &hasRange));
+    ck_assert(!hasRange);
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_Variant_HasRange(array, rangeOut, false, &hasRange));
+    ck_assert(hasRange);
+    SOPC_NumericRange_Delete(rangeOut);
+
     SOPC_Variant_Delete(array);
 
     // The source matrix has fewer dimensions than the range, so the write must reject it.
