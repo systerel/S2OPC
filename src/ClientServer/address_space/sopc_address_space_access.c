@@ -564,10 +564,13 @@ SOPC_StatusCode SOPC_AddressSpaceAccess_WriteValue(SOPC_AddressSpaceAccess* addS
 
     SOPC_ReturnStatus status = SOPC_STATUS_NOK;
     SOPC_StatusCode returnCode = SOPC_BadStatusMask;
+    // previousValue contains the current value only when this flag is set, so only then a failed write restores it
+    bool restoreValue = false;
     if (NULL == optNumRange)
     {
         // Overwrite current value
         SOPC_Variant_Move(&previousValue, currentValue);
+        restoreValue = true;
         SOPC_Variant_Clear(currentValue);
         status = SOPC_Variant_Copy(currentValue, value);
         returnCode = (SOPC_STATUS_OK == status ? SOPC_GoodGenericStatus : OpcUa_BadOutOfMemory);
@@ -590,6 +593,7 @@ SOPC_StatusCode SOPC_AddressSpaceAccess_WriteValue(SOPC_AddressSpaceAccess* addS
             returnCode = (SOPC_STATUS_OK == status ? SOPC_GoodGenericStatus : OpcUa_BadOutOfMemory);
             if (SOPC_STATUS_OK == status)
             {
+                restoreValue = true;
                 status = SOPC_Variant_SetRange(currentValue, value, optNumRange);
                 if (SOPC_STATUS_INVALID_PARAMETERS == status)
                 {
@@ -617,8 +621,11 @@ SOPC_StatusCode SOPC_AddressSpaceAccess_WriteValue(SOPC_AddressSpaceAccess* addS
     if (SOPC_STATUS_OK != status)
     {
         // Write failed, restore previous values
-        SOPC_Variant_Clear(currentValue);
-        SOPC_Variant_Move(currentValue, &previousValue);
+        if (restoreValue)
+        {
+            SOPC_Variant_Clear(currentValue);
+            SOPC_Variant_Move(currentValue, &previousValue);
+        }
         bool res = SOPC_AddressSpace_Set_StatusCode(addSpaceAccess->addSpaceRef, node, prevStatusCode);
         SOPC_UNUSED_RESULT(res); // if false it means there is nothing to restore (constant)
         res = SOPC_AddressSpace_Set_SourceTs(addSpaceAccess->addSpaceRef, node, prevSourceTs);

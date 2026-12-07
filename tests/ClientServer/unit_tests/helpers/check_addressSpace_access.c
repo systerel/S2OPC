@@ -255,6 +255,52 @@ START_TEST(test_write_value_index_range_data_mismatch)
 }
 END_TEST
 
+START_TEST(test_write_value_index_range_no_data)
+{
+    SOPC_AddressSpace* addressSpace = SOPC_Embedded_AddressSpace_LoadWithAlloc(true);
+    ck_assert_ptr_nonnull(addressSpace);
+    SOPC_AddressSpaceAccess* addSpaceAccess = SOPC_AddressSpaceAccess_Create(addressSpace, false);
+    ck_assert_ptr_nonnull(addSpaceAccess);
+    SOPC_NodeId* nodeId = SOPC_NodeId_FromCString("ns=1;s=Array_String_001");
+    ck_assert_ptr_nonnull(nodeId);
+    SOPC_NumericRange* range = NULL;
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_NumericRange_Parse("1000", &range));
+
+    SOPC_Variant writeValue;
+    SOPC_Variant_Initialize(&writeValue);
+    writeValue.BuiltInTypeId = SOPC_String_Id;
+    writeValue.ArrayType = SOPC_VariantArrayType_Array;
+    writeValue.Value.Array.Length = 1;
+    writeValue.Value.Array.Content.StringArr = SOPC_Calloc(1, sizeof(SOPC_String));
+    ck_assert_ptr_nonnull(writeValue.Value.Array.Content.StringArr);
+    ck_assert_uint_eq(SOPC_STATUS_OK, SOPC_String_CopyFromCString(&writeValue.Value.Array.Content.StringArr[0], "Z"));
+
+    SOPC_DataValue* valueBefore = NULL;
+    SOPC_StatusCode status = SOPC_AddressSpaceAccess_ReadValue(addSpaceAccess, nodeId, NULL, &valueBefore);
+    ck_assert_uint_eq(SOPC_GoodGenericStatus, status);
+
+    // The range selects an index out of the array, so the write must fail and keep the current value
+    status = SOPC_AddressSpaceAccess_WriteValue(addSpaceAccess, nodeId, range, &writeValue, NULL, NULL, NULL);
+    ck_assert_uint_eq(OpcUa_BadIndexRangeNoData, status);
+
+    SOPC_DataValue* valueAfter = NULL;
+    status = SOPC_AddressSpaceAccess_ReadValue(addSpaceAccess, nodeId, NULL, &valueAfter);
+    ck_assert_uint_eq(SOPC_GoodGenericStatus, status);
+    ck_assert(SOPC_Variant_Equal(&valueBefore->Value, &valueAfter->Value));
+
+    SOPC_DataValue_Clear(valueBefore);
+    SOPC_Free(valueBefore);
+    SOPC_DataValue_Clear(valueAfter);
+    SOPC_Free(valueAfter);
+    SOPC_Variant_Clear(&writeValue);
+    SOPC_NumericRange_Delete(range);
+    SOPC_NodeId_Clear(nodeId);
+    SOPC_Free(nodeId);
+    SOPC_AddressSpace_Delete(addressSpace);
+    SOPC_AddressSpaceAccess_Delete(&addSpaceAccess);
+}
+END_TEST
+
 START_TEST(test_add_variable_node)
 {
     SOPC_AddressSpace* addressSpace = SOPC_Embedded_AddressSpace_LoadWithAlloc(true);
@@ -814,6 +860,7 @@ Suite* tests_make_suite_address_space_access(void)
     tcase_add_test(tc_nominal_use, test_read_value);
     tcase_add_test(tc_nominal_use, test_write_value);
     tcase_add_test(tc_nominal_use, test_write_value_index_range_data_mismatch);
+    tcase_add_test(tc_nominal_use, test_write_value_index_range_no_data);
     tcase_add_test(tc_nominal_use, test_add_variable_node);
     tcase_add_test(tc_nominal_use, test_add_object_node);
     tcase_add_test(tc_nominal_use, test_translate_browse_path);
