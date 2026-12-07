@@ -103,10 +103,11 @@ static void teardown(void)
 }
 
 /* Sends a RegisterServer2 request and returns the service result (ServiceFault result included) */
-static SOPC_StatusCode register_server2(SOPC_SecureConnection_Config* config,
-                                        const char* serverUri,
-                                        const char* discoveryUrl,
-                                        bool isOnline)
+static SOPC_StatusCode register_server2_with_uri_length(SOPC_SecureConnection_Config* config,
+                                                        const char* serverUri,
+                                                        size_t serverUriLength,
+                                                        const char* discoveryUrl,
+                                                        bool isOnline)
 {
     OpcUa_RegisterServer2Request* pReq = NULL;
     SOPC_ReturnStatus status =
@@ -127,9 +128,14 @@ static SOPC_StatusCode register_server2(SOPC_SecureConnection_Config* config,
     pReq->NoOfDiscoveryConfiguration = 1;
     SOPC_ExtensionObject_Initialize(pReq->DiscoveryConfiguration);
 
+    ck_assert(serverUriLength <= INT32_MAX);
+    pServ->ServerUri.Data = SOPC_Calloc(serverUriLength + 1, sizeof(*pServ->ServerUri.Data));
+    ck_assert_ptr_nonnull(pServ->ServerUri.Data);
+    memcpy(pServ->ServerUri.Data, serverUri, serverUriLength);
+    pServ->ServerUri.Length = (int32_t) serverUriLength;
+
     OpcUa_MdnsDiscoveryConfiguration* pMdnsConfig = NULL;
     bool filled =
-        SOPC_STATUS_OK == SOPC_String_InitializeFromCString(&pServ->ServerUri, serverUri) &&
         SOPC_STATUS_OK == SOPC_String_InitializeFromCString(&pServ->ProductUri, "urn:S2OPC:test:product") &&
         SOPC_STATUS_OK == SOPC_String_InitializeFromCString(&pServ->ServerNames->defaultText, "Registered server") &&
         SOPC_STATUS_OK == SOPC_String_InitializeFromCString(pServ->DiscoveryUrls, discoveryUrl) &&
@@ -150,6 +156,14 @@ static SOPC_StatusCode register_server2(SOPC_SecureConnection_Config* config,
     SOPC_StatusCode result = ((OpcUa_ServiceFault*) pResp)->ResponseHeader.ServiceResult;
     SOPC_EncodeableObject_Delete(*(SOPC_EncodeableType**) pResp, &pResp);
     return result;
+}
+
+static SOPC_StatusCode register_server2(SOPC_SecureConnection_Config* config,
+                                        const char* serverUri,
+                                        const char* discoveryUrl,
+                                        bool isOnline)
+{
+    return register_server2_with_uri_length(config, serverUri, strlen(serverUri), discoveryUrl, isOnline);
 }
 
 /* Returns the number of records returned by FindServersOnNetwork (on a None channel) having discoveryUrl */
@@ -203,6 +217,14 @@ START_TEST(test_register_server2_ownership)
     // A trusted client cannot register a ServerUri that does not match its certificate
     ck_assert_uint_eq(OpcUa_BadServerUriInvalid, register_server2(secuConfig, FOREIGN_SERVER_URI, ATTACKER_URL, true));
     ck_assert_uint_eq(OpcUa_BadServerUriInvalid, register_server2(secuConfig, FOREIGN_SERVER_URI, LEGIT_URL, false));
+    ck_assert_int_eq(1, count_servers_on_network(LEGIT_URL));
+    ck_assert_int_eq(0, count_servers_on_network(ATTACKER_URL));
+
+    // A ServerUri containing an embedded NUL must not be accepted as the certificate URI.
+    const char invalidServerUri[] = OWN_SERVER_URI "\0suffix";
+    ck_assert_uint_eq(OpcUa_BadServerUriInvalid,
+                      register_server2_with_uri_length(secuConfig, invalidServerUri, sizeof(invalidServerUri) - 1,
+                                                       ATTACKER_URL, true));
     ck_assert_int_eq(1, count_servers_on_network(LEGIT_URL));
     ck_assert_int_eq(0, count_servers_on_network(ATTACKER_URL));
 

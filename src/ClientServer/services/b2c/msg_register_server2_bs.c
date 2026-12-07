@@ -287,7 +287,9 @@ void msg_register_server2_bs__check_register_server2_caller(
         {
             // OPC UA Part 4 v1.05.07 5.5.5.1: serverUri shall match the applicationUri of the channel certificate
             *msg_register_server2_bs__p_sc = constants_statuscodes_bs__e_sc_bad_server_uri_invalid;
-            if (NULL != pSCCfg->peerAppCert && is_peer_certificate_uri(pSCCfg->peerAppCert, serverUri))
+            // Reject empty ServerUris and embedded NUL characters before comparing C strings.
+            if (regServ->ServerUri.Length > 0 && strlen(serverUri) == (size_t) regServ->ServerUri.Length &&
+                NULL != pSCCfg->peerAppCert && is_peer_certificate_uri(pSCCfg->peerAppCert, serverUri))
             {
                 *msg_register_server2_bs__p_sc = constants_statuscodes_bs__e_sc_ok;
             }
