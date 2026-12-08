@@ -6,3 +6,4 @@ Directory content:
   - `gen-sopc-types.py`: manually run to generate `src/Common/opcua_types/sopc_types[.h|.c]` from OPC UA foundation `Opc.Ua.Types.bsd` file
   - `nodeset_address_space_utils.py`: manually run to merge several OPC UA node sets and generate reciprocal references. It is used to merge a base info nodeset (namespace 0), a custom application nodesets (namespace 1), and others like models (namespace 2 to N). It is also possible to remove node not necessary for a nano scope server using options.
    - `generate-hash-from-password.py`: manually run to generate a hash (PBKDF2 with HMACH SHA256) from an interactive password, the output hash is useful to prepare the XML user configuration file for the server. To be run in test docker (RUN_INTERACTIVELY=yes ./.test-in-docker.sh "./scripts/generate-hash-from-password.py --help")
+  - `nodeset-misc-tools/`: specific tools to adapt third-party NodeSet2 XML files to S2OPC loader constraints (see its README.md)
