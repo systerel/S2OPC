@@ -838,7 +838,7 @@ static void* CLI_thread_exec(void* arg)
     SOPC_UNUSED_ARG(arg);
     PRINT("Command-Line interface ready\n");
 
-    while (SOPC_Atomic_Int_Get(&gStopped) == 0)
+    while (SOPC_Atomic_Int_Get(&gStopped) == 0 && SOPC_Atomic_Int_Get(&gCliQuitRequested) == 0)
     {
         char* line = SOPC_Shell_ReadLine();
         char* wordList = line;
