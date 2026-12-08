@@ -967,21 +967,23 @@ static SOPC_STRONG_INLINE SOPC_StatusCode FileType_OpenCount_Inc_Dec(const SOPC_
     {
         result_code = OpcUa_BadInvalidState;
     }
-    if (SOPC_IsGoodStatus(result_code) &&
-        ((command && UINT16_MAX == dv->Value.Value.Uint16) || (!command && 0 == dv->Value.Value.Uint16)))
-    {
-        result_code = OpcUa_BadInvalidState;
-    }
     if (SOPC_IsGoodStatus(result_code))
     {
-        if (command)
+        if (command && dv->Value.Value.Uint16 < UINT16_MAX)
         {
             dv->Value.Value.Uint16++;
         }
-        else
+        else if (!command && dv->Value.Value.Uint16 > 0)
         {
             dv->Value.Value.Uint16--;
         }
+        else
+        {
+            result_code = OpcUa_BadInvalidState;
+        }
+    }
+    if (SOPC_IsGoodStatus(result_code))
+    {
         SOPC_DateTime ts = 0;
         result_code = SOPC_AddressSpaceAccess_WriteValue(addSpAccess, file->pVariableIds[OPEN_COUNT_VAR_IDX], NULL,
                                                          &dv->Value, NULL, &ts, NULL);
