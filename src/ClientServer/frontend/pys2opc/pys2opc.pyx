@@ -1277,9 +1277,14 @@ class PyS2OPC_Server(PyS2OPC):
         Stop the server (in a blocking way during shutdown phase).
 
         Note: Server stops after 5 seconds for shutdown phase to indicate shutdown in ServerState node
+
+        On success, `PyS2OPC_Server.serving` returns false on return.
         """
         with nogil:
             status = SOPC_ServerHelper_StopServer()
+        if status == SOPC_ReturnStatus.SOPC_STATUS_OK:
+            # Do not rely on _callback_stop_server: it can still wait for the GIL in the application callback thread
+            PyS2OPC_Server._serving = False
         return status
 
     @staticmethod

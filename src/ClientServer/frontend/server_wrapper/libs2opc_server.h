@@ -80,6 +80,9 @@ SOPC_ReturnStatus SOPC_ServerHelper_StartServer(SOPC_ServerStopped_Fct* stoppedC
  *
  * \note Server stops after configured seconds for shutdown phase (see ::SOPC_ServerConfigHelper_SetShutdownCountdown )
  *       to indicate shutdown in ServerState node
+ *
+ * \note If server started with ::SOPC_ServerHelper_StartServer, the stopped callback runs in another thread and
+ *       might still be in progress on return. The callback has completed once ::SOPC_CommonHelper_Clear returns.
  */
 SOPC_ReturnStatus SOPC_ServerHelper_StopServer(void);
 
