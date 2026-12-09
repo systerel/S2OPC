@@ -943,15 +943,15 @@ static bool SC_Chunks_CheckAsymmetricSecurityHeader(SOPC_SecureConnection* scCon
             // - fill temporary secu data necessary to terminate OPN treatment
 
             scConnection->serverAsymmSecuInfo.clientCertificate = clientCertificate;
+            clientCertificate = NULL; // Ownership transferred to serverAsymmSecuInfo
             scConnection->serverAsymmSecuInfo.securityPolicyUri = validSecuPolicy;
             scConnection->serverAsymmSecuInfo.validSecurityModes = validSecuModes;
             scConnection->serverAsymmSecuInfo.isSecureModeActive = isSecureModeActive;
         }
-        else
-        {
-            SOPC_KeyManager_Certificate_Free(clientCertificate);
-        }
     }
+
+    // Free the decoded client certificate if ownership was not transferred (failure or renew)
+    SOPC_KeyManager_Certificate_Free(clientCertificate);
 
     // Keep detailed error status for auditing purpose
     *detailedErrorStatus = *errorStatus;
