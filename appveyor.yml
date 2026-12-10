@@ -203,7 +203,7 @@ test_script:
     - set CONFIG=RelWithDebInfo
     - set LIBS_DIRS=%CHECK_BUILD_DIR%;%CHECK_DIR%\install;%EXPAT_INSTALL_DIR%;%MBEDTLS_INSTALL_DIR%;%PAHO_INSTALL_DIR%
     - set AUTOPXD2_DIR_NAME=python-autopxd2-%AUTOPXD2_VERSION%
-    - set PYS2OPC_VERSION=pys2opc-1.7.3
+    - set PYS2OPC_VERSION=pys2opc-1.7.4
     - set PYS2OPC_WHEEL_NAME=%PYS2OPC_VERSION%-cp314-cp314-win_amd64.whl
     - set VS_VERSION="Visual Studio 17 2022"
     - set S2OPC_CLIENTSERVER_ONLY=off

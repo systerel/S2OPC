@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.12)
-project(S2OPC VERSION 1.7.3)
+project(S2OPC VERSION 1.7.4)
 
 if(NOT S2OPC_COMMON_DEFS_SET)
   include(../CommonDefs.cmake)
