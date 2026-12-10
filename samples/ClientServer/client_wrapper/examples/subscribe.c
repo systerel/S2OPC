@@ -229,6 +229,22 @@ int main(int argc, char* const argv[])
         }
     }
 
+    // Our context is the node id string of each monitored item.
+    // Note: the context array shall be an array of uintptr_t, casting &argv[1] would be a strict aliasing violation.
+    uintptr_t* nodeIdsCtxArray = NULL;
+    if (SOPC_STATUS_OK == status)
+    {
+        nodeIdsCtxArray = SOPC_Calloc((size_t)(argc - 1), sizeof(*nodeIdsCtxArray));
+        if (NULL == nodeIdsCtxArray)
+        {
+            status = SOPC_STATUS_OUT_OF_MEMORY;
+        }
+        for (int i = 1; NULL != nodeIdsCtxArray && i < argc; i++)
+        {
+            nodeIdsCtxArray[i - 1] = (uintptr_t) argv[i];
+        }
+    }
+
     // Prepare the creation request for monitored items
     OpcUa_CreateMonitoredItemsRequest* createMIreq = NULL;
     if (SOPC_STATUS_OK == status)
@@ -247,8 +263,6 @@ int main(int argc, char* const argv[])
     OpcUa_CreateMonitoredItemsResponse_Initialize(&createMIresp);
     if (SOPC_STATUS_OK == status)
     {
-        // Our context is the array of node ids
-        const uintptr_t* nodeIdsCtxArray = (const uintptr_t*) &argv[1];
         status = SOPC_ClientHelper_Subscription_CreateMonitoredItems(subscription, createMIreq, nodeIdsCtxArray,
                                                                      &createMIresp);
         if (SOPC_STATUS_OK != status)
@@ -277,6 +291,9 @@ int main(int argc, char* const argv[])
             }
         }
     }
+
+    // Contexts were copied during monitored items creation
+    SOPC_Free(nodeIdsCtxArray);
 
     // Check the timeout flag for from environment variable used for test purpose
     const char* val = getenv(SET_SUBSCRIBE_TIMEOUT_ENV);
