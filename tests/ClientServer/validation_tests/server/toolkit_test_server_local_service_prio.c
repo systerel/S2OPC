@@ -89,7 +89,7 @@ static bool SendLocalRead(bool isPrio, uintptr_t userContext)
     {
         status = isPrio ? SOPC_ServerHelper_LocalServicePrioAsyncCustom(&LocalServiceRespCb, req, userContext)
                         : SOPC_ServerHelper_LocalServiceAsyncCustom(&LocalServiceRespCb, req, userContext);
-        req = (SOPC_STATUS_OK == status) ? NULL : req;
+        req = NULL;
     }
     if (NULL != req)
     {

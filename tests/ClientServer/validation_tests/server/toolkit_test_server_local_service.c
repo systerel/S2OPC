@@ -1493,6 +1493,43 @@ static bool check_custom_build_info_applied(void)
     return ok;
 }
 
+static void check_localServiceRequestMemory(void)
+{
+    void* response = NULL;
+    SOPC_ReturnStatus status = SOPC_STATUS_OK;
+
+    OpcUa_ReadRequest* readReq = SOPC_ReadRequest_Create(1, OpcUa_TimestampsToReturn_Neither);
+    SOPC_ASSERT(NULL != readReq);
+    status = SOPC_ServerHelper_LocalServiceSync(readReq, &response);
+    SOPC_ASSERT(SOPC_STATUS_INVALID_STATE == status);
+    SOPC_ASSERT(NULL == response);
+
+    readReq = SOPC_ReadRequest_Create(1, OpcUa_TimestampsToReturn_Neither);
+    SOPC_ASSERT(NULL != readReq);
+    status = SOPC_ServerHelper_LocalServiceAsync(readReq, 0);
+    SOPC_ASSERT(SOPC_STATUS_INVALID_STATE == status);
+
+    readReq = SOPC_ReadRequest_Create(1, OpcUa_TimestampsToReturn_Neither);
+    SOPC_ASSERT(NULL != readReq);
+    status = SOPC_ServerHelper_LocalServiceAsyncCustom(&SOPC_LocalServiceReadRespCallback, readReq, 0);
+    SOPC_ASSERT(SOPC_STATUS_INVALID_STATE == status);
+
+    readReq = SOPC_ReadRequest_Create(1, OpcUa_TimestampsToReturn_Neither);
+    SOPC_ASSERT(NULL != readReq);
+    status = SOPC_ServerHelper_LocalServicePrioAsyncCustom(&SOPC_LocalServiceReadRespCallback, readReq, 0);
+    SOPC_ASSERT(SOPC_STATUS_INVALID_STATE == status);
+
+    readReq = SOPC_ReadRequest_Create(1, OpcUa_TimestampsToReturn_Neither);
+    SOPC_ASSERT(NULL != readReq);
+    status = SOPC_ServerHelper_LocalServiceSync(readReq, NULL);
+    SOPC_ASSERT(SOPC_STATUS_INVALID_PARAMETERS == status);
+
+    status = SOPC_ServerHelper_LocalServiceSync(NULL, &response);
+    SOPC_ASSERT(SOPC_STATUS_INVALID_PARAMETERS == status);
+
+    printf("<Test_Server_Local_Service: Local service request memory management: OK\n");
+}
+
 int main(int argc, char* argv[])
 {
     SOPC_UNUSED_ARG(argc);
@@ -1531,6 +1568,12 @@ int main(int argc, char* argv[])
     else
     {
         printf("<Test_Server_Local_Service: initialized\n");
+    }
+
+    // Test local service request memory management in case of error before server startup
+    if (SOPC_STATUS_OK == status)
+    {
+        check_localServiceRequestMemory();
     }
 
     const uint32_t sleepTimeout = 50;

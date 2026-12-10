@@ -2229,10 +2229,10 @@ static SOPC_StatusCode local_write_open_count(const SOPC_FileType* file)
             status = OpcUa_BadUnexpectedError;
         }
     }
-
-    if (0 != (status & SOPC_GoodStatusOppositeMask))
+    else
     {
         OpcUa_WriteRequest_Clear(pReq);
+        SOPC_Free(pReq);
     }
 
     return status;
@@ -2273,10 +2273,10 @@ static SOPC_StatusCode local_write_size(const SOPC_FileType* file)
             status = OpcUa_BadUnexpectedError;
         }
     }
-
-    if (0 != (status & SOPC_GoodStatusOppositeMask))
+    else
     {
         OpcUa_WriteRequest_Clear(pReq);
+        SOPC_Free(pReq);
     }
 
     return status;
@@ -2317,10 +2317,10 @@ static SOPC_StatusCode local_write_default_Writable(const SOPC_FileType* file)
             status = OpcUa_BadUnexpectedError;
         }
     }
-
-    if (0 != (status & SOPC_GoodStatusOppositeMask))
+    else
     {
         OpcUa_WriteRequest_Clear(pReq);
+        SOPC_Free(pReq);
     }
 
     return status;
@@ -2361,10 +2361,10 @@ static SOPC_StatusCode local_write_default_UserWritable(const SOPC_FileType* fil
             status = OpcUa_BadUnexpectedError;
         }
     }
-
-    if (0 != (status & SOPC_GoodStatusOppositeMask))
+    else
     {
         OpcUa_WriteRequest_Clear(pReq);
+        SOPC_Free(pReq);
     }
 
     return status;

@@ -405,6 +405,7 @@ static void* AsyncReadThread(void* args)
             if (SOPC_STATUS_OK == status)
             {
                 status = SOPC_ServerHelper_LocalServiceAsync(readReq, (uintptr_t) emptyContext);
+                readReq = NULL;
             }
         }
         else
@@ -414,7 +415,10 @@ static void* AsyncReadThread(void* args)
         if (SOPC_STATUS_OK != status)
         {
             SOPC_Free(emptyContext);
-            status = SOPC_EncodeableObject_Delete(&OpcUa_ReadRequest_EncodeableType, (void**) &readReq);
+            if (NULL != readReq)
+            {
+                status = SOPC_EncodeableObject_Delete(&OpcUa_ReadRequest_EncodeableType, (void**) &readReq);
+            }
         }
 #if S2OPC_EVENT_MANAGEMENT
         // Generate an event

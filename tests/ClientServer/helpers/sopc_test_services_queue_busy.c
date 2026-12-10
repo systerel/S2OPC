@@ -414,10 +414,6 @@ static SOPC_ReturnStatus SOPC_TestBusy_TriggerBlock(uint32_t timeoutMs, const ch
     if (SOPC_STATUS_OK == status)
     {
         status = SOPC_ServerHelper_LocalServiceAsyncCustom(&SOPC_TestBusy_TriggerRespCb, req, 0);
-        if (SOPC_STATUS_OK != status)
-        {
-            SOPC_EncodeableObject_Delete(&OpcUa_WriteRequest_EncodeableType, (void**) &req);
-        }
     }
     if (SOPC_STATUS_OK != status)
     {

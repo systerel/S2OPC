@@ -599,6 +599,10 @@ static SOPC_ReturnStatus SOPC_InternalWriteConditionSourceValues(OpcUa_WriteRequ
     {
         status = SOPC_ServerHelper_LocalServiceSync(conditionSrcWriteReq, (void**) &conditionSrcWriteResp);
     }
+    else
+    {
+        (void) SOPC_EncodeableObject_Delete(&OpcUa_WriteRequest_EncodeableType, (void**) &conditionSrcWriteReq);
+    }
     if (SOPC_STATUS_OK == status)
     {
         status =
@@ -624,7 +628,6 @@ static SOPC_ReturnStatus SOPC_InternalWriteConditionSourceValues(OpcUa_WriteRequ
     else
     {
         SOPC_Logger_TraceError(SOPC_LOG_MODULE_CLIENTSERVER, "Failed to update value of condition source");
-        (void) SOPC_EncodeableObject_Delete(&OpcUa_WriteRequest_EncodeableType, (void**) &conditionSrcWriteReq);
     }
     return status;
 }

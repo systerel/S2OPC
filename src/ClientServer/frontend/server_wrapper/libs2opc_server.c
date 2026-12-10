@@ -85,6 +85,15 @@ static SOPC_HelperConfigInternal_Ctx* SOPC_HelperConfigInternalCtx_Create(uintpt
     return ctx;
 }
 
+static void SOPC_ServerInternal_DeleteLocalRequest(void* request)
+{
+    if (NULL != request)
+    {
+        SOPC_ReturnStatus delStatus = SOPC_EncodeableObject_Delete(*(SOPC_EncodeableType**) request, &request);
+        SOPC_UNUSED_RESULT(delStatus);
+    }
+}
+
 static SOPC_ReturnStatus SOPC_ServerInternal_InternalLocalServiceAsync(SOPC_LocalServiceAsyncResp_Fct* asyncRespCb,
                                                                        void* request,
                                                                        uintptr_t userCtx,
@@ -140,6 +149,10 @@ static SOPC_ReturnStatus SOPC_ServerInternal_InternalLocalServiceAsync(SOPC_Loca
     {
         SOPC_Free(ctx);
     }
+    if (!sendResult)
+    {
+        SOPC_ServerInternal_DeleteLocalRequest(request);
+    }
     return status;
 }
 
@@ -151,11 +164,6 @@ bool SOPC_ServerInternal_LocalServiceAsync(SOPC_LocalServiceAsyncResp_Fct* async
 {
     SOPC_ReturnStatus status =
         SOPC_ServerInternal_InternalLocalServiceAsync(asyncRespCb, request, userCtx, true, errorMsg, isPrio);
-    if (SOPC_STATUS_OK != status)
-    {
-        SOPC_ReturnStatus delStatus = SOPC_EncodeableObject_Delete(*(SOPC_EncodeableType**) request, &request);
-        SOPC_UNUSED_RESULT(delStatus);
-    }
     return (SOPC_STATUS_OK == status);
 }
 
@@ -906,16 +914,19 @@ SOPC_ReturnStatus SOPC_ServerHelper_LocalServiceSync(void* request, void** respo
 {
     if (NULL == request || NULL == response)
     {
+        SOPC_ServerInternal_DeleteLocalRequest(request);
         return SOPC_STATUS_INVALID_PARAMETERS;
     }
     if (!SOPC_ServerInternal_IsStarted())
     {
+        SOPC_ServerInternal_DeleteLocalRequest(request);
         return SOPC_STATUS_INVALID_STATE;
     }
     // Allocate local service helper context
     SOPC_HelperConfigInternal_Ctx* ctx = SOPC_HelperConfigInternalCtx_Create(0, SE_LOCAL_SERVICE_RESPONSE);
     if (NULL == ctx)
     {
+        SOPC_ServerInternal_DeleteLocalRequest(request);
         return SOPC_STATUS_OUT_OF_MEMORY;
     }
     // Store the context in the list of pending local service requests (to manage unanswered requests on clear)
@@ -926,6 +937,7 @@ SOPC_ReturnStatus SOPC_ServerHelper_LocalServiceSync(void* request, void** respo
     if ((SOPC_HelperConfigInternal_Ctx*) addedCtx != ctx)
     {
         SOPC_Free(ctx);
+        SOPC_ServerInternal_DeleteLocalRequest(request);
         return SOPC_STATUS_OUT_OF_MEMORY;
     }
 
@@ -937,8 +949,6 @@ SOPC_ReturnStatus SOPC_ServerHelper_LocalServiceSync(void* request, void** respo
     {
         // Synchronous call already in execution
         status = SOPC_STATUS_INVALID_STATE;
-        SOPC_Free(ctx);
-        ctx = NULL;
     }
     else
     {
@@ -996,6 +1006,7 @@ SOPC_ReturnStatus SOPC_ServerHelper_LocalServiceSync(void* request, void** respo
         SOPC_SLinkedList_RemoveFromValuePtr(sopc_server_helper_config.localServiceListReqCtxList, (uintptr_t) ctx);
         SOPC_Mutex_Unlock(&sopc_server_helper_config.stateMutex);
         SOPC_Free(ctx);
+        SOPC_ServerInternal_DeleteLocalRequest(request);
         return SOPC_STATUS_INVALID_STATE;
     }
     return status;

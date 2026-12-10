@@ -111,10 +111,6 @@ static SOPC_ReturnStatus LocalBusy_SendAsyncWriteCtx(uintptr_t userContext)
     if (SOPC_STATUS_OK == status)
     {
         status = SOPC_ServerHelper_LocalServiceAsyncCustom(&LocalBusy_RespCb, req, userContext);
-        if (SOPC_STATUS_OK != status)
-        {
-            SOPC_EncodeableObject_Delete(&OpcUa_WriteRequest_EncodeableType, (void**) &req);
-        }
     }
 
     return status;

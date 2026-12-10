@@ -136,7 +136,8 @@ SOPC_ReturnStatus SOPC_ServerHelper_Serve(bool catchSigStop);
  *
  * \return SOPC_STATUS_OK in case of success, otherwise SOPC_STATUS_INVALID_STATE if the server is not running.
  *
- * \note request memory is managed by the server after a successful return
+ * \note The provided \p request memory is managed by the function after this call (even in case of error)
+ *       and shall not be accessed nor freed after call.
  */
 SOPC_ReturnStatus SOPC_ServerHelper_LocalServiceAsync(void* request, uintptr_t userContext);
 
@@ -206,7 +207,8 @@ SOPC_ReturnStatus SOPC_ServerHelper_LocalServicePrioAsyncCustom(SOPC_LocalServic
  *         call is already ongoing otherwise SOPC_STATUS_TIMEOUT if
  *         ::SOPC_HELPER_LOCAL_RESPONSE_TIMEOUT_MS is reached before response provided.
  *
- * \note request memory is managed by the server after a successful return or in case of timeout
+ * \note The provided \p request memory is managed by the function after this call (even in case of error)
+ *       and shall not be accessed nor freed after call.
  * \note caller is responsible of output response memory after successful call
  *
  * \warning local service synchronous call shall only be called from the application thread and shall not be called from

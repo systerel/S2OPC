@@ -854,6 +854,10 @@ static void SOPC_LooperEventHandler_UpdateEqtSensors(SOPC_EventHandler* handler,
     {
         status = SOPC_ServerHelper_LocalServiceSync(wr, (void**) &resp);
     }
+    else
+    {
+        (void) SOPC_EncodeableObject_Delete(&OpcUa_WriteRequest_EncodeableType, (void**) &wr);
+    }
     if (SOPC_STATUS_OK == status)
     {
         status = SOPC_IsGoodStatus(resp->ResponseHeader.ServiceResult) ? SOPC_STATUS_OK : SOPC_STATUS_NOK;
@@ -876,10 +880,6 @@ static void SOPC_LooperEventHandler_UpdateEqtSensors(SOPC_EventHandler* handler,
     else
     {
         SOPC_Logger_TraceError(SOPC_LOG_MODULE_CLIENTSERVER, "Failed to update sensors values");
-        if (SOPC_STATUS_TIMEOUT != status) // in timeout case, deallocated by LocalServiceSync
-        {
-            (void) SOPC_EncodeableObject_Delete(&OpcUa_WriteRequest_EncodeableType, (void**) &wr);
-        }
     }
     (void) SOPC_EncodeableObject_Clear(measureWriteReqCopy.encodeableType, &measureWriteReqCopy);
 }

@@ -422,7 +422,6 @@ static bool Server_LocalWriteSingleNode(const SOPC_NodeId* pNid, SOPC_DataValue*
         if (status != SOPC_STATUS_OK)
         {
             LOG_WARNING("LocalServiceAsync failed with code  (%d)", status);
-            SOPC_Free(request);
         }
     }
 
@@ -455,7 +454,6 @@ static SOPC_DataValue* Server_LocalReadSingleNode(const SOPC_NodeId* pNid)
     {
         LOG_WARNING("Read Value failed with code  %d", status);
         SOPC_ASSERT(NULL == response);
-        SOPC_Free(request);
         return NULL;
     }
 
