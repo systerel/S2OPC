@@ -27,8 +27,8 @@
  * then, the parameter of that filter are used (stack size & position).
  * Otherwise, a free slot is taken amongst gUserTasks (No filter : filterName == NULL).
  *
- * Use the SOPC_DEBUG_THREADS parameter to provide access to instrumentation and log debug.
- * See SOPC_Thread_GetAllThreadsInfo
+ * Stack usage of S2OPC threads can be monitored using Zephyr standard features
+ * (CONFIG_INIT_STACKS, CONFIG_THREAD_STACK_INFO and shell command "kernel thread stacks").
  */
 #include <stdbool.h>
 #include <stdio.h>
