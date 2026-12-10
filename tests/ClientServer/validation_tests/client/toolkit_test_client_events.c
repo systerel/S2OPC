@@ -440,9 +440,9 @@ static OpcUa_CreateMonitoredItemsResponse* create_monitored_item_event(SOPC_Clie
     }
     if (SOPC_STATUS_OK == status)
     {
-        const uintptr_t param = (uintptr_t) monitoredItemNames[nbMIs];
+        const uintptr_t miCtx[1] = {(uintptr_t) monitoredItemNames[nbMIs]};
         status =
-            SOPC_ClientHelper_Subscription_CreateMonitoredItems(subscription, createMonItReq, &param, createMonItResp);
+            SOPC_ClientHelper_Subscription_CreateMonitoredItems(subscription, createMonItReq, miCtx, createMonItResp);
     }
     if (SOPC_STATUS_OK != status)
     {
@@ -508,9 +508,9 @@ static OpcUa_CreateMonitoredItemsResponse* create_monitored_item_event_index_ran
     }
     if (SOPC_STATUS_OK == status)
     {
-        const uintptr_t param = (uintptr_t) monitoredItemNames[nbMIs];
+        const uintptr_t miCtx[1] = {(uintptr_t) monitoredItemNames[nbMIs]};
         status =
-            SOPC_ClientHelper_Subscription_CreateMonitoredItems(subscription, createMonItReq, &param, createMonItResp);
+            SOPC_ClientHelper_Subscription_CreateMonitoredItems(subscription, createMonItReq, miCtx, createMonItResp);
     }
     if (SOPC_STATUS_OK != status)
     {

@@ -409,9 +409,9 @@ static OpcUa_CreateMonitoredItemsResponse* create_monitored_item_event(SOPC_Clie
     }
     if (SOPC_STATUS_OK == status)
     {
-        const uintptr_t param = (uintptr_t) monitoredItemCtxt[0];
+        const uintptr_t miCtx[1] = {(uintptr_t) monitoredItemCtxt[0]};
         status =
-            SOPC_ClientHelper_Subscription_CreateMonitoredItems(subscription, createMonItReq, &param, createMonItResp);
+            SOPC_ClientHelper_Subscription_CreateMonitoredItems(subscription, createMonItReq, miCtx, createMonItResp);
     }
     if (SOPC_STATUS_OK != status)
     {
