@@ -254,8 +254,8 @@ void SOPC_Dataset_LL_NetworkMessage_Set_PublisherId_String(SOPC_Dataset_LL_Netwo
     {
         nmh->publisher_id.type = DataSet_LL_PubId_String_Id;
         SOPC_String_Initialize(&nmh->publisher_id.data.string);
-        SOPC_String_Copy(&nmh->publisher_id.data.string, &id);
-        nmh->flagsConfig.PublisherIdFlag = true;
+        SOPC_ReturnStatus status = SOPC_String_Copy(&nmh->publisher_id.data.string, &id);
+        nmh->flagsConfig.PublisherIdFlag = (SOPC_STATUS_OK == status);
     }
 }
 const SOPC_Dataset_LL_PublisherId* SOPC_Dataset_LL_NetworkMessage_Get_PublisherId(
