@@ -1,0 +1,5 @@
+var searchData=
+[
+  ['namespace_5fdefault_5frole_5fpermissions_5f_5fgetall_5fnamespace_5freference_5fnode_0',['namespace_default_role_permissions__getall_namespace_Reference_Node',['../namespace__default__role__permissions_8h.html#a3a4649a0f9aa7e1b629e392afa7f1393',1,'namespace_default_role_permissions.h']]],
+  ['namespace_5fdefault_5frole_5fpermissions_5fvalue_5f_5fget_5fconv_5fvariant_5frolepermissiontypes_1',['namespace_default_role_permissions_value__get_conv_Variant_RolePermissionTypes',['../namespace__default__role__permissions__value_8h.html#a1d784d7794d322db528e3d6036abf923',1,'namespace_default_role_permissions_value.h']]]
+];
