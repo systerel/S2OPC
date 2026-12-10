@@ -507,8 +507,9 @@ SOPC_ReturnStatus SOPC_ClientHelper_GetSubscriptionId(const SOPC_ClientHelper_Su
  *                              Note: it shall be allocated on heap since it will be freed by S2OPC library during
  *                                    treatment.
  *
- * \param monitoredItemCtxArray (optional) The array of context for monitored items to be created
- *                              (might be freed by caller after call only content is recorded in subscription)
+ * \param monitoredItemCtxArray (optional) Array of NoOfItemsToCreate contexts, element i for ItemsToCreate[i].
+ *                              Declare it as a uintptr_t array (even for a single item), it may be a local
+ *                              variable as values are copied, never cast another array type to it.
  * \param[out] monitoredItemsResp    (optional) Pointer to the empty response that will be filled
  *                                   with the response received from the server and containing the status result
  *                                   and server monitored items ids. If set, the pointed object shall be cleared using
