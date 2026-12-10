@@ -310,8 +310,10 @@ By setting environment variables it is possible to customize S2OPC build:
 - S2OPC_NODE_DISABLE_CHECK_UNIQUENESS_BROWSENAME (OFF by default): if set ON, disables check of uniqueness of BrowseName among its parent's references.
 - S2OPC_EXTERNAL_HISTORY_RAW_READ_SERVICE (OFF by default): if set ON, uses external callback for implementing HistoryRead service, which is the only one supported for the moment.
 - S2OPC_NODE_DELETE_CHILD_NODES (ON by default): if set ON, makes DeleteNodes service recursively delete new orphans child nodes from the removed nodes.
+- S2OPC_NODE_DELETE_ORGANIZES_CHILD_NODES (ON by default): if set ON, DeleteNodes service also considers the Organizes references when looking for child nodes to delete (see S2OPC_NODE_DELETE_CHILD_NODES).
 - S2OPC_EVENT_MANAGEMENT (OFF by default): if set to ON, activates OPC UA Events
 - S2OPC_HAS_AUDITING (OFF by default): if set to ON, activates OPC UA Auditing (limited to security audit event types). It requires S2OPC_EVENT_MANAGEMENT set.
+- S2OPC_START_APP_PKI_WITH_ONE_VALID_CERT (OFF by default): if set to ON, the certificate files that failed to be parsed are ignored instead of making the loading fail if at least one certificate is valid.
 - S2OPC_CLIENTSERVER_ONLY (OFF by default): if set to ON, Only build the common library and client server libraries, tests and samples (effectively excludes pubsub).
 - S2OPC_PUBSUB_ONLY (OFF by default): if set to ON, only build the common library and the PubSub library, tests and samples (effectively excludes client/server).
 - WARNINGS_AS_ERRORS (ON by default): if set to OFF, Do not treat warnings as errors when building.
