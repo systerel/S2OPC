@@ -962,9 +962,10 @@ windows-appveyor-artifacts:
   stage: build-others
   image: jgoclawski/wget@sha256:91f5c29895af6d2030280b1423ddf64c40133a7fe24eb9a880c3972fd0a9d803 # digest of jgoclawski/wget:1.0
   script:
-    - wget https://ci.appveyor.com/api/projects/Systerel/S2OPC/artifacts/build/Binaries.zip?branch=${CI_COMMIT_BRANCH} -O Binaries.zip
-    - wget https://ci.appveyor.com/api/projects/Systerel/S2OPC/artifacts/build/Libraries.zip?branch=${CI_COMMIT_BRANCH} -O Libraries.zip
-    - wget https://ci.appveyor.com/api/projects/Systerel/S2OPC/artifacts/DLL_build.zip?branch=${CI_COMMIT_BRANCH} -O DLL_build.zip
+    # The AppVeyor build has several jobs (see appveyor.yml): download the artifacts of the "Nominal" job
+    - wget "https://ci.appveyor.com/api/projects/Systerel/S2OPC/artifacts/build/Binaries.zip?branch=${CI_COMMIT_BRANCH}&job=Nominal" -O Binaries.zip
+    - wget "https://ci.appveyor.com/api/projects/Systerel/S2OPC/artifacts/build/Libraries.zip?branch=${CI_COMMIT_BRANCH}&job=Nominal" -O Libraries.zip
+    - wget "https://ci.appveyor.com/api/projects/Systerel/S2OPC/artifacts/DLL_build.zip?branch=${CI_COMMIT_BRANCH}&job=Nominal" -O DLL_build.zip
   rules:
     - if: "$WINDOWS_TEST != null && $WINDOWS_ARTIFACTS != null"
   artifacts:

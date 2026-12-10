@@ -13,11 +13,14 @@ environment:
     REBUILD_DEPS: "off"
     # Save the cache even if the build fails (avoids downloading everything again after a failing test)
     APPVEYOR_SAVE_CACHE_ON_ERROR: true
+    # job_name: stable job names, required by the artifacts API (job parameter) since a build has several jobs
     matrix:
-        - PYTHON: "C:\\Python314-x64"
+        - job_name: Nominal
+          PYTHON: "C:\\Python314-x64"
         # MSVC LTO build (ALL_BUILDS pipelines only): job of its own, with its own time limit,
         # as the LTO code generation of each sample does not fit in the time limit of the job above
-        - PYTHON: "C:\\Python314-x64"
+        - job_name: MSVC_LTO
+          PYTHON: "C:\\Python314-x64"
           LTO_BUILD: "1"
 image:
     - Visual Studio 2022
