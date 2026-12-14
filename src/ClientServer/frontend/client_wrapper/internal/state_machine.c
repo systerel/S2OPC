@@ -957,7 +957,13 @@ SOPC_ReturnStatus SOPC_StaMac_NewCreateMonitoredItems(SOPC_StaMac_Machine* pSM,
 
                     if (!alreadyUsedCliHandle)
                     {
-                        const uintptr_t userCtx = (userAppCtxArray != NULL ? userAppCtxArray[i] : 0);
+                        uintptr_t userCtx = 0;
+                        if (NULL != userAppCtxArray)
+                        {
+                            // Byte copy: a typed read breaks strict aliasing if the caller cast an array of
+                            // pointers to uintptr_t* (same size checked by SOPC_Internal_Common_Constants_RuntimeCheck)
+                            memcpy(&userCtx, &userAppCtxArray[i], sizeof(userCtx));
+                        }
                         bool result = SOPC_Dict_Insert(subCtx->miCliHandleToUserAppCtxDict,
                                                        (uintptr_t) pSM->nMonItClientHandle, userCtx);
                         if (!result)
