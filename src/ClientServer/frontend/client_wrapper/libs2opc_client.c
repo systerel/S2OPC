@@ -1530,7 +1530,7 @@ static SOPC_ReturnStatus SOPC_ClientHelperInternal_Service(bool isSynchronous,
                 if (SOPC_STATUS_NOK == status)
                 {
                     // Result count is unexpected => delete the response
-                    SOPC_EncodeableType* pEncType = *(SOPC_EncodeableType**) response;
+                    SOPC_EncodeableType* pEncType = *(SOPC_EncodeableType**) *response;
                     SOPC_EncodeableObject_Delete(pEncType, response);
                 }
                 else
