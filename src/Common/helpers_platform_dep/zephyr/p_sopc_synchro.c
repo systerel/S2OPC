@@ -17,6 +17,7 @@
  * under the License.
  */
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stdlib.h>
 
@@ -182,7 +183,9 @@ SOPC_ReturnStatus SOPC_Mutex_UnlockAndTimedWaitCond(SOPC_Condition* cond, SOPC_M
     SOPC_ASSERT(SOPC_INVALID_COND != condI && SOPC_INVALID_MUTEX != mutI);
 
     const k_timeout_t kWait = K_MSEC(milliSecs);
-    return P_SYNCHRO_kResultToSopcStatus(k_condvar_wait(&condI->cond, &mutI->mutex, kWait));
+    const int kResult = k_condvar_wait(&condI->cond, &mutI->mutex, kWait);
+
+    return (-EAGAIN == kResult) ? SOPC_STATUS_TIMEOUT : P_SYNCHRO_kResultToSopcStatus(kResult);
 }
 
 /***************************************************/
